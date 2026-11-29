@@ -6,6 +6,7 @@ import {
   locationSchema,
   upsertProfileSchema,
 } from './donors.schemas.js';
+import { listDonorAlerts } from '../requests/requests.service.js';
 import * as donors from './donors.service.js';
 
 /** /api/donors — every route acts on the logged-in donor's own profile ("me"). */
@@ -38,6 +39,10 @@ export function createDonorRouter() {
     const { token } = fcmTokenSchema.parse(req.body);
     await donors.setFcmToken(req.user!.id, token);
     res.status(204).end();
+  });
+
+  router.get('/me/alerts', async (req, res) => {
+    res.json({ alerts: await listDonorAlerts(req.user!) });
   });
 
   router.get('/me/donations', async (req, res) => {

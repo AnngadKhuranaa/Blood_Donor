@@ -3,6 +3,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
+import { AMBALA, createRequest, notifyDonors } from './fixtures/donors.js';
 import { createHospital, loginAs } from './helpers.js';
 
 const onboarding = {
@@ -178,5 +179,47 @@ describe('GET /donors/me/donations', () => {
       '2025-01-10T00:00:00.000Z',
     ]);
     expect(res.body.donations[0].hospital).toMatchObject({ name: hospital.name, city: 'Ambala' });
+  });
+});
+
+describe('GET /donors/me/alerts', () => {
+  it('lists pending alerts on open requests and active commitments, hiding closed ones', async () => {
+    await agent.put('/api/donors/me').send(onboarding).expect(200);
+    const hospitalId = (await createHospital({ name: 'Civil Ambala', location: AMBALA })).id;
+
+    const pending = await createRequest({ hospitalId, group: 'O+' });
+    const accepted = await createRequest({ hospitalId, group: 'O+', status: 'FULFILLED' });
+    const closed = await createRequest({ hospitalId, group: 'O+', status: 'CANCELLED' });
+    const declined = await createRequest({ hospitalId, group: 'O+' });
+    await notifyDonors(pending.id, [donorId]);
+    await notifyDonors(closed.id, [donorId]);
+    await prisma.donorResponse.createMany({
+      data: [
+        { requestId: accepted.id, donorId, status: 'ACCEPTED' }, // buffer donor after FULFILLED
+        { requestId: declined.id, donorId, status: 'DECLINED' },
+      ],
+    });
+
+    const res = await agent.get('/api/donors/me/alerts');
+    expect(res.status).toBe(200);
+    const byId = new Map(res.body.alerts.map((a: { id: string }) => [a.id, a]));
+    expect([...byId.keys()].sort()).toEqual([pending.id, accepted.id].sort());
+
+    // Same privacy shape as GET /requests/:id: contact only once committed.
+    expect(byId.get(pending.id)).toMatchObject({ myResponse: { status: 'NOTIFIED' }, hospital: { name: 'Civil Ambala' } });
+    expect(byId.get(pending.id)).not.toHaveProperty('hospital.phone');
+    expect(byId.get(accepted.id)).toMatchObject({ myResponse: { status: 'ACCEPTED' }, hospital: { phone: '0171-0000000' } });
+  });
+
+  it("never shows another donor's alerts", async () => {
+    await agent.put('/api/donors/me').send(onboarding).expect(200);
+    const { agent: other, user: otherUser } = await loginAs(app, 'DONOR');
+    await other.put('/api/donors/me').send(onboarding).expect(200);
+    const hospitalId = (await createHospital({ location: AMBALA })).id;
+    const req = await createRequest({ hospitalId, group: 'O+' });
+    await notifyDonors(req.id, [otherUser.id]);
+
+    expect((await agent.get('/api/donors/me/alerts')).body.alerts).toEqual([]);
+    expect((await other.get('/api/donors/me/alerts')).body.alerts).toHaveLength(1);
   });
 });

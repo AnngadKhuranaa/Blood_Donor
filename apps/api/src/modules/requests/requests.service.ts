@@ -283,6 +283,29 @@ export async function getRequest(user: AuthUser, id: string) {
   return { ...toView(row, user), progress, donors: await committedDonors(id) };
 }
 
+/**
+ * The donor's live alerts (GET /donors/me/alerts), so the app can show an incoming alert or an
+ * active commitment after a reload, not only when a socket event arrives.
+ *   NOTIFIED on an OPEN request: still waiting for an answer.
+ *   ACCEPTED / ARRIVED on OPEN or FULFILLED: on the way (buffer donors stay after FULFILLED).
+ * Same privacy-shaped donorView as GET /requests/:id. Newest first.
+ */
+export async function listDonorAlerts(user: AuthUser): Promise<DonorRequestView[]> {
+  const responses = await prisma.donorResponse.findMany({
+    where: {
+      donorId: user.id,
+      OR: [
+        { status: 'NOTIFIED', request: { status: 'OPEN' } },
+        { status: { in: ['ACCEPTED', 'ARRIVED'] }, request: { status: { in: ['OPEN', 'FULFILLED'] } } },
+      ],
+    },
+    orderBy: { notifiedAt: 'desc' },
+    take: 10, // a donor is alerted at most once per cooldown window; 10 is plenty
+    select: { id: true, status: true, request: { select: requestSelect } },
+  });
+  return Promise.all(responses.map(({ request, ...response }) => donorView(request, response, user.id)));
+}
+
 export async function listHospitalRequests(user: AuthUser, status?: RequestStatus): Promise<RequestView[]> {
   if (!user.hospitalId) throw AppError.forbidden('Staff account is not linked to a hospital');
   const rows = await prisma.bloodRequest.findMany({
