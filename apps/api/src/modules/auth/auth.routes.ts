@@ -1,22 +1,10 @@
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { RATE_LIMITS } from '../../config/rules.js';
-import { AppError } from '../../lib/errors.js';
 import { requireAuth } from '../../middleware/auth.js';
+import { limiter } from '../../middleware/rateLimit.js';
 import { loginSchema, registerSchema } from './auth.schemas.js';
 import * as auth from './auth.service.js';
 import { REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from './tokens.js';
-
-function limiter(windowMs: number, limit: number) {
-  return rateLimit({
-    windowMs,
-    limit,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    handler: (_req, _res, next) =>
-      next(new AppError(429, 'Too many attempts, please try again later', 'RATE_LIMITED')),
-  });
-}
 
 /** Built per app instance so each app (and each test) gets fresh rate-limit counters. */
 export function createAuthRouter() {

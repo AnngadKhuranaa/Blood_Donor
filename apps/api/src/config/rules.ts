@@ -57,4 +57,6 @@ export const RATE_LIMITS = {
   LOGIN: { WINDOW_MS: 15 * 60 * 1000, MAX: 10 },
   /** Per IP. */
   REGISTER: { WINDOW_MS: 60 * 60 * 1000, MAX: 5 },
+  /** Per IP. Public endpoint, so keep it tight. */
+  HOSPITAL_REGISTER: { WINDOW_MS: 60 * 60 * 1000, MAX: 3 },
 } as const;
