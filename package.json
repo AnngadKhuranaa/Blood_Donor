@@ -1,0 +1,19 @@
+{
+  "name": "pulse",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:api": "npm run dev -w @pulse/api",
+    "dev:web": "npm run dev -w @pulse/web",
+    "lint": "npm run lint --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test -w @pulse/api",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down"
+  }
+}

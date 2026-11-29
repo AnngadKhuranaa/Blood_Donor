@@ -1,0 +1,29 @@
+# dependencies
+node_modules/
+
+# builds
+dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# env (keep the examples)
+.env
+.env.*
+!.env.example
+
+# logs / os / editor
+*.log
+npm-debug.log*
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# test
+coverage/
+
+# generated Prisma client
+apps/api/src/generated/

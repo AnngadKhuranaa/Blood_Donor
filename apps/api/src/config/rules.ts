@@ -1,0 +1,53 @@
+/**
+ * Business rules from SPEC.md section 7.
+ * Single source of truth for matching / eligibility / accept constants.
+ * Eligibility numbers should be re-checked against current NBTC guidelines.
+ */
+
+export const BLOOD_GROUPS = ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'] as const;
+export type BloodGroup = (typeof BLOOD_GROUPS)[number];
+
+/** Recipient group -> donor groups whose red cells it can receive. */
+export const COMPATIBLE_DONORS: Readonly<Record<BloodGroup, readonly BloodGroup[]>> = {
+  'O-': ['O-'],
+  'O+': ['O-', 'O+'],
+  'A-': ['A-', 'O-'],
+  'A+': ['A+', 'A-', 'O+', 'O-'],
+  'B-': ['B-', 'O-'],
+  'B+': ['B+', 'B-', 'O+', 'O-'],
+  'AB-': ['AB-', 'A-', 'B-', 'O-'],
+  'AB+': BLOOD_GROUPS,
+};
+
+export const ELIGIBILITY = {
+  MIN_AGE_YEARS: 18,
+  MAX_AGE_YEARS: 65,
+  MIN_WEIGHT_KG: 45,
+  /** Minimum days since last donation, by sex. */
+  MIN_INTERVAL_DAYS: {
+    MALE: 90,
+    FEMALE: 120,
+  },
+  /** Do not alert the same donor more than once in this window. */
+  ALERT_COOLDOWN_HOURS: 6,
+} as const;
+
+export type Urgency = 'CRITICAL' | 'HIGH' | 'NORMAL';
+
+export const MATCHING = {
+  /** Radius ladder in km; matching starts at index 0 and expands. */
+  RADIUS_LADDER_KM: [5, 10, 20, 35] as const,
+  /** Minutes between radius expansions, by urgency. */
+  EXPANSION_INTERVAL_MINUTES: {
+    CRITICAL: 5,
+    HIGH: 10,
+    NORMAL: 10,
+  } satisfies Record<Urgency, number>,
+  /** Donors notified per expansion step = BATCH_SIZE_PER_UNIT × unitsNeeded. */
+  BATCH_SIZE_PER_UNIT: 25,
+} as const;
+
+export const ACCEPTANCE = {
+  /** Accept up to unitsNeeded + BUFFER donors (covers no-shows). */
+  BUFFER: 1,
+} as const;
