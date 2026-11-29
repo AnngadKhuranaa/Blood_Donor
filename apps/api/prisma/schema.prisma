@@ -1,0 +1,213 @@
+// Data model: SPEC.md section 6.
+// Geo columns are Unsupported("geography(Point,4326)") — read/write them only via
+// parameterized $queryRaw / $executeRaw (see src/lib/geo.ts).
+// They are nullable on purpose: Prisma disables create() on models with a *required*
+// Unsupported field. Rows are created first, then the location is set via the geo helper.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Enums ----------
+
+enum Role {
+  DONOR
+  HOSPITAL_STAFF
+  FAMILY
+  ADMIN
+}
+
+/// Stored as enum identifiers; map to "O-", "AB+" etc. in application code.
+enum BloodGroup {
+  O_NEG
+  O_POS
+  A_NEG
+  A_POS
+  B_NEG
+  B_POS
+  AB_NEG
+  AB_POS
+}
+
+enum Sex {
+  MALE
+  FEMALE
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum RequestSource {
+  HOSPITAL
+  FAMILY
+}
+
+enum Urgency {
+  CRITICAL
+  HIGH
+  NORMAL
+}
+
+enum RequestStatus {
+  PENDING_VERIFICATION
+  OPEN
+  FULFILLED
+  CANCELLED
+  EXPIRED
+  REJECTED
+}
+
+enum ResponseStatus {
+  NOTIFIED
+  ACCEPTED
+  DECLINED
+  ARRIVED
+  DONATED
+  NO_SHOW
+  CANCELLED_BY_SYSTEM
+}
+
+enum NotificationChannel {
+  EMAIL
+  PUSH
+  INAPP
+}
+
+// ---------- Models ----------
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  phone        String
+  passwordHash String
+  role         Role
+  hospitalId   String?  @db.Uuid
+  createdAt    DateTime @default(now())
+
+  hospital        Hospital?      @relation(fields: [hospitalId], references: [id])
+  donorProfile    DonorProfile?
+  createdRequests BloodRequest[] @relation("RequestCreatedBy")
+
+  @@index([hospitalId])
+}
+
+model DonorProfile {
+  userId         String                                @id @db.Uuid
+  bloodGroup     BloodGroup
+  sex            Sex
+  dateOfBirth    DateTime                              @db.Date
+  weightKg       Decimal                               @db.Decimal(5, 1)
+  location       Unsupported("geography(Point,4326)")?
+  city           String
+  lastDonationAt DateTime?
+  isAvailable    Boolean                               @default(true)
+  fcmToken       String?
+  lastAlertedAt  DateTime?
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  responses        DonorResponse[]
+  donations        Donation[]
+  notificationLogs NotificationLog[]
+
+  @@index([location], type: Gist)
+  @@index([bloodGroup])
+}
+
+model Hospital {
+  id                 String                                @id @default(uuid()) @db.Uuid
+  name               String
+  address            String
+  city               String
+  phone              String
+  licenseNumber      String                                @unique
+  location           Unsupported("geography(Point,4326)")?
+  verificationStatus VerificationStatus                    @default(PENDING)
+  createdAt          DateTime                              @default(now())
+
+  staff     User[]
+  requests  BloodRequest[]
+  donations Donation[]
+
+  @@index([location], type: Gist)
+  @@index([verificationStatus])
+}
+
+model BloodRequest {
+  id              String        @id @default(uuid()) @db.Uuid
+  hospitalId      String        @db.Uuid
+  createdById     String        @db.Uuid
+  source          RequestSource
+  patientInitials String        @db.VarChar(8)
+  bloodGroup      BloodGroup
+  unitsNeeded     Int
+  urgency         Urgency
+  status          RequestStatus
+  currentRadiusKm Int
+  neededBy        DateTime
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  hospital         Hospital          @relation(fields: [hospitalId], references: [id])
+  createdBy        User              @relation("RequestCreatedBy", fields: [createdById], references: [id])
+  responses        DonorResponse[]
+  donations        Donation[]
+  notificationLogs NotificationLog[]
+
+  @@index([status, bloodGroup])
+  @@index([hospitalId, status])
+}
+
+model DonorResponse {
+  id          String         @id @default(uuid()) @db.Uuid
+  requestId   String         @db.Uuid
+  donorId     String         @db.Uuid
+  status      ResponseStatus @default(NOTIFIED)
+  notifiedAt  DateTime       @default(now())
+  respondedAt DateTime?
+
+  request BloodRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  donor   DonorProfile @relation(fields: [donorId], references: [userId], onDelete: Cascade)
+
+  @@unique([requestId, donorId])
+  @@index([requestId, status])
+  @@index([donorId, status])
+}
+
+model Donation {
+  id         String   @id @default(uuid()) @db.Uuid
+  donorId    String   @db.Uuid
+  hospitalId String   @db.Uuid
+  requestId  String?  @db.Uuid
+  donatedAt  DateTime @default(now())
+
+  donor    DonorProfile  @relation(fields: [donorId], references: [userId], onDelete: Cascade)
+  hospital Hospital      @relation(fields: [hospitalId], references: [id])
+  request  BloodRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+
+  @@index([donorId, donatedAt])
+}
+
+model NotificationLog {
+  id        String              @id @default(uuid()) @db.Uuid
+  donorId   String              @db.Uuid
+  requestId String              @db.Uuid
+  channel   NotificationChannel
+  sentAt    DateTime            @default(now())
+  success   Boolean
+
+  donor   DonorProfile @relation(fields: [donorId], references: [userId], onDelete: Cascade)
+  request BloodRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+}
