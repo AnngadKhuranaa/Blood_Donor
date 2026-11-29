@@ -52,6 +52,12 @@ export const ACCEPTANCE = {
   BUFFER: 1,
 } as const;
 
+export const REQUESTS = {
+  MAX_UNITS: 10,
+  /** neededBy must be within this many days from now. */
+  MAX_NEEDED_BY_DAYS: 7,
+} as const;
+
 export const RATE_LIMITS = {
   /** Per IP. */
   LOGIN: { WINDOW_MS: 15 * 60 * 1000, MAX: 10 },
@@ -59,4 +65,6 @@ export const RATE_LIMITS = {
   REGISTER: { WINDOW_MS: 60 * 60 * 1000, MAX: 5 },
   /** Per IP. Public endpoint, so keep it tight. */
   HOSPITAL_REGISTER: { WINDOW_MS: 60 * 60 * 1000, MAX: 3 },
+  /** Per user (not IP): staff on one hospital network share an IP. */
+  REQUEST_CREATE: { WINDOW_MS: 60 * 60 * 1000, MAX: 10 },
 } as const;

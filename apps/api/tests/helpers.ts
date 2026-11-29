@@ -35,7 +35,7 @@ export async function createHospital(
 let userSeq = 0;
 
 /** Creates a user directly in the DB (any role, incl. ADMIN) and returns a logged-in agent. */
-export async function loginAs(app: Express, role: Role) {
+export async function loginAs(app: Express, role: Role, opts: { hospitalId?: string } = {}) {
   const email = `${role.toLowerCase()}${++userSeq}@example.com`;
   const user = await prisma.user.create({
     data: {
@@ -43,6 +43,7 @@ export async function loginAs(app: Express, role: Role) {
       email,
       phone: '+91 90000 00000',
       role,
+      hospitalId: opts.hospitalId ?? null,
       passwordHash: await bcrypt.hash('password-123', 4),
     },
   });
