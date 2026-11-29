@@ -1,7 +1,11 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
 import express from 'express';
 import { pinoHttp } from 'pino-http';
+import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { healthRouter } from './routes/health.js';
 
 /** Builds the Express app without listening, so tests can use it with Supertest. */
@@ -10,9 +14,14 @@ export function createApp() {
 
   app.disable('x-powered-by');
   app.use(pinoHttp({ logger }));
+  // credentials: true lets the browser send the auth cookies cross-origin (web :3001 -> api :4000).
+  // Only works with an explicit origin, never '*'.
+  app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
   app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
 
   app.use('/api/health', healthRouter);
+  app.use('/api/auth', createAuthRouter());
 
   app.use(notFoundHandler);
   app.use(errorHandler);

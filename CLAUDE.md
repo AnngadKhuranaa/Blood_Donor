@@ -27,5 +27,5 @@ Pulse: emergency blood donor matcher. Monorepo: `apps/web` (Next.js + TS + Tailw
 - `docker compose up -d` — Postgres+PostGIS (:5434) and Redis (:6380)
 - `npm run dev -w apps/api` / `npm run dev -w apps/web`
 - `npm run worker -w apps/api`
-- `npm test -w apps/api`
+- `npm test -w apps/api` — needs docker up; runs against `pulse_test` DB (auto-created, truncated per test)
 - `npm run db:migrate -w apps/api` — Prisma migrate dev; `db:generate` regenerates the client

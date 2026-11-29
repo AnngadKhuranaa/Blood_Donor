@@ -51,3 +51,10 @@ export const ACCEPTANCE = {
   /** Accept up to unitsNeeded + BUFFER donors (covers no-shows). */
   BUFFER: 1,
 } as const;
+
+export const RATE_LIMITS = {
+  /** Per IP. */
+  LOGIN: { WINDOW_MS: 15 * 60 * 1000, MAX: 10 },
+  /** Per IP. */
+  REGISTER: { WINDOW_MS: 60 * 60 * 1000, MAX: 5 },
+} as const;
