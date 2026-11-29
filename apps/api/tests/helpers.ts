@@ -4,6 +4,7 @@ import request, { type Response } from 'supertest';
 import type { Role, VerificationStatus } from '../src/generated/prisma/enums.js';
 import { setHospitalLocation, type LatLng } from '../src/lib/geo.js';
 import { prisma } from '../src/lib/prisma.js';
+import { ACCESS_COOKIE, signAccessToken } from '../src/modules/auth/tokens.js';
 
 export const validDonor = {
   name: 'Asha Verma',
@@ -61,4 +62,12 @@ export function setCookies(res: Response): string[] {
 
 export function findCookie(res: Response, name: string): string | undefined {
   return setCookies(res).find((c) => c.startsWith(`${name}=`));
+}
+
+/**
+ * Access cookie for a user without going through /login (fixture users have no real password,
+ * and login is rate limited). Same signing code as production.
+ */
+export function authCookie(user: { id: string; role: Role; hospitalId?: string | null }): string {
+  return `${ACCESS_COOKIE}=${signAccessToken({ id: user.id, role: user.role, hospitalId: user.hospitalId ?? null })}`;
 }

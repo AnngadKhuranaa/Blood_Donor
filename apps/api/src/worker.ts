@@ -9,6 +9,7 @@ import { createPushSender } from './modules/notifications/push.js';
 import { expireOverdueRequests } from './modules/requests/expire.service.js';
 import { QUEUE_NAMES, type MatchingJobData, type NotifyJobData } from './queue/jobs.js';
 import { createQueueJobs, createQueues, createRedisConnection } from './queue/queues.js';
+import { forwardEventsToRedis } from './realtime/eventBridge.js';
 
 /*
  * Worker entrypoint (npm run worker). Separate process from the API so slow email/push or a
@@ -19,6 +20,8 @@ const connection = createRedisConnection();
 const queues = createQueues(connection);
 const jobs = createQueueJobs(queues); // matching steps enqueue notify + next expansion
 const notifyDeps = { sendEmail: createEmailSender(), sendPush: createPushSender() };
+// Worker-side changes (alerts, expansion, expiry) reach the API's sockets via Redis pub/sub.
+const stopForwarding = forwardEventsToRedis(connection);
 
 const workers = [
   new Worker<NotifyJobData>(QUEUE_NAMES.NOTIFY, (job) => processNotifyJob(job.data, notifyDeps), {
@@ -53,11 +56,17 @@ await queues.expireRequests.upsertJobScheduler(
 
 logger.info({ queues: workers.map((w) => w.name) }, 'Worker started');
 
+let shuttingDown = false;
+
 async function shutdown(signal: string) {
+  // Ctrl+C can deliver SIGINT more than once (npm/tsx wrappers forward it); close only once.
+  if (shuttingDown) return;
+  shuttingDown = true;
   logger.info({ signal }, 'Worker shutting down');
   setTimeout(() => process.exit(1), 15_000).unref();
   // Let in-flight jobs finish; unfinished ones are picked up again on restart.
   await Promise.all(workers.map((w) => w.close()));
+  stopForwarding();
   await queues.close();
   await connection.quit();
   await prisma.$disconnect();

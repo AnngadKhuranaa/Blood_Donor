@@ -72,6 +72,11 @@ export function createQueueJobs(queues: QueueSet): Jobs {
       );
     },
 
+    async cancelExpansion(requestId, fromRadiusKm) {
+      // Removing a job that is running (locked) fails; that's fine, the step sees COVERED/NOT_OPEN.
+      await queues.expandRadius.remove(expandJobId(requestId, fromRadiusKm)).catch(() => 0);
+    },
+
     async notifyDonors(requestId, donorIds) {
       if (donorIds.length === 0) return;
       await queues.notify.addBulk(

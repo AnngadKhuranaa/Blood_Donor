@@ -29,6 +29,8 @@ export type MatchingJobData =
 export interface Jobs {
   startMatching(requestId: string): Promise<void>;
   scheduleExpansion(requestId: string, fromRadiusKm: number, delayMs: number): Promise<void>;
+  /** Best effort: drop the pending expansion job. The step re-checks coverage anyway. */
+  cancelExpansion(requestId: string, fromRadiusKm: number): Promise<void>;
   /** Idempotent per (requestId, donorId): re-enqueueing an existing donor is a no-op. */
   notifyDonors(requestId: string, donorIds: string[]): Promise<void>;
 }

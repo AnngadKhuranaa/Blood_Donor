@@ -1,7 +1,9 @@
 import { MATCHING } from '../../config/rules.js';
+import { COVERING_STATUSES } from '../../domain/responseStatus.js';
 import type { Urgency } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
 import type { Jobs, MatchingJobData } from '../../queue/jobs.js';
+import { requestEvents } from '../requests/requestEvents.js';
 import { lockRequest, notifyNewDonors, type Candidate } from './matching.service.js';
 
 /*
@@ -15,9 +17,6 @@ import { lockRequest, notifyNewDonors, type Candidate } from './matching.service
  *
  * CRITICAL requests use the shorter interval from config.
  */
-
-/** Responses that count towards covering a request. */
-export const COVERING_STATUSES = ['ACCEPTED', 'ARRIVED', 'DONATED'] as const;
 
 const MINUTE_MS = 60_000;
 
@@ -97,6 +96,10 @@ export async function runMatchingStep(data: MatchingJobData, jobs: Jobs, now = n
     await jobs.notifyDonors(requestId, result.pendingDonorIds);
     // Always schedule the next check, even at max radius: that check is what escalates.
     await jobs.scheduleExpansion(requestId, result.radiusKm, result.nextCheckInMs);
+    if (result.notified.length > 0) {
+      requestEvents.emit('donors.alerted', { requestId, donorIds: result.notified.map((c) => c.donorId) });
+    }
   }
+  if (result.outcome !== 'SKIPPED') requestEvents.emit('request.changed', { requestId }); // counts / radius / escalation
   return result;
 }

@@ -6,6 +6,7 @@ export function createMockJobs() {
   return {
     startMatching: vi.fn<Jobs['startMatching']>(async () => {}),
     scheduleExpansion: vi.fn<Jobs['scheduleExpansion']>(async () => {}),
+    cancelExpansion: vi.fn<Jobs['cancelExpansion']>(async () => {}),
     notifyDonors: vi.fn<Jobs['notifyDonors']>(async () => {}),
   } satisfies Jobs;
 }

@@ -1,11 +1,13 @@
 import { MATCHING } from '../../config/rules.js';
 import { fromDbBloodGroup, toDbBloodGroup } from '../../domain/compatibility.js';
 import { assertTransition } from '../../domain/requestStatus.js';
+import { CONTACT_VISIBLE_STATUSES, COVERING_STATUSES } from '../../domain/responseStatus.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import type { RequestStatus } from '../../generated/prisma/enums.js';
+import type { RequestStatus, ResponseStatus } from '../../generated/prisma/enums.js';
 import { AppError } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
 import type { AuthUser } from '../../types/express.js';
+import { cancelResponses, emitSystemCancelled, getProgress, type CancelledResponse } from './progress.js';
 import { requestEvents } from './requestEvents.js';
 import type { CreateRequestInput } from './requests.schemas.js';
 
@@ -20,6 +22,7 @@ const requestSelect = {
   urgency: true,
   status: true,
   currentRadiusKm: true,
+  needsEscalation: true,
   neededBy: true,
   notes: true,
   rejectionReason: true,
@@ -32,14 +35,14 @@ const requestSelect = {
 type RequestRow = Prisma.BloodRequestGetPayload<{ select: typeof requestSelect }>;
 
 /** Minimal fields needed to authorise an action on a request. */
-interface RequestRef {
+export interface RequestRef {
   hospitalId: string;
   createdById: string;
 }
 
 // ---------- access rules ----------
 
-const isStaffOf = (user: AuthUser, req: RequestRef) =>
+export const isStaffOf = (user: AuthUser, req: Pick<RequestRef, 'hospitalId'>) =>
   user.role === 'HOSPITAL_STAFF' && user.hospitalId !== null && user.hospitalId === req.hospitalId;
 
 const isCreator = (user: AuthUser, req: RequestRef) => user.id === req.createdById;
@@ -53,12 +56,27 @@ const canCancel = (user: AuthUser, req: RequestRef) =>
 // 404, not 403: don't reveal that a request exists to someone who can't see it.
 const notFound = () => AppError.notFound('Request not found');
 
-// ---------- view ----------
+/** Can this user follow the request (GET it, join its socket room)? Donors: only if alerted for it. */
+export async function canAccessRequest(user: AuthUser, requestId: string): Promise<boolean> {
+  if (user.role === 'DONOR') {
+    const response = await prisma.donorResponse.findUnique({
+      where: { requestId_donorId: { requestId, donorId: user.id } },
+      select: { id: true },
+    });
+    return response !== null;
+  }
+  const req = await prisma.bloodRequest.findUnique({
+    where: { id: requestId },
+    select: { hospitalId: true, createdById: true },
+  });
+  return req !== null && canView(user, req);
+}
+
+// ---------- views ----------
 
 /**
- * Family users see their own request but not who at the hospital/family created it
- * (and, later, never donor contact details). Staff and admin see the creator so they can
- * phone a family to verify a request.
+ * Base view for staff, admin and family. Family users don't see who created it; staff and
+ * admin do, so they can phone a family to verify a request.
  */
 function toView(row: RequestRow, user: AuthUser) {
   const { createdBy, ...rest } = row;
@@ -71,6 +89,64 @@ function toView(row: RequestRow, user: AuthUser) {
 }
 
 export type RequestView = ReturnType<typeof toView>;
+
+/**
+ * Donors the hospital may identify. Privacy by design: only donors who accepted (and what came
+ * after). Donors who were merely notified or declined are counts, never names or phones.
+ */
+async function committedDonors(requestId: string) {
+  const rows = await prisma.donorResponse.findMany({
+    where: { requestId, status: { in: [...CONTACT_VISIBLE_STATUSES] } },
+    orderBy: { respondedAt: 'asc' },
+    select: {
+      id: true,
+      status: true,
+      respondedAt: true,
+      donor: { select: { userId: true, bloodGroup: true, user: { select: { name: true, phone: true } } } },
+    },
+  });
+  return rows.map((r) => ({
+    responseId: r.id,
+    donorId: r.donor.userId,
+    name: r.donor.user.name,
+    phone: r.donor.user.phone,
+    bloodGroup: fromDbBloodGroup(r.donor.bloodGroup),
+    status: r.status,
+    respondedAt: r.respondedAt,
+  }));
+}
+
+/**
+ * What a donor alerted for this request sees. Before accepting: what's needed and roughly
+ * where (hospital name, city, distance). After accepting: the hospital's address, phone,
+ * map location and notes. No patient initials or creator details, ever.
+ */
+async function donorView(row: RequestRow, response: { id: string; status: ResponseStatus }, donorId: string) {
+  const committed = (COVERING_STATUSES as readonly ResponseStatus[]).includes(response.status);
+  const [geo] = await prisma.$queryRaw<{ distanceKm: number | null; lat: number | null; lng: number | null }[]>`
+    SELECT ST_Distance(d."location", h."location") / 1000 AS "distanceKm",
+           ST_Y(h."location"::geometry) AS "lat", ST_X(h."location"::geometry) AS "lng"
+    FROM "Hospital" h LEFT JOIN "DonorProfile" d ON d."userId" = ${donorId}::uuid
+    WHERE h."id" = ${row.hospitalId}::uuid
+  `;
+  const { hospital } = row;
+  return {
+    id: row.id,
+    status: row.status,
+    bloodGroup: fromDbBloodGroup(row.bloodGroup),
+    unitsNeeded: row.unitsNeeded,
+    urgency: row.urgency,
+    neededBy: row.neededBy,
+    distanceKm: geo?.distanceKm == null ? null : Math.round(geo.distanceKm * 10) / 10,
+    myResponse: response,
+    hospital: committed
+      ? { id: hospital.id, name: hospital.name, city: hospital.city, address: hospital.address, phone: hospital.phone, lat: geo?.lat ?? null, lng: geo?.lng ?? null }
+      : { id: hospital.id, name: hospital.name, city: hospital.city },
+    ...(committed && { notes: row.notes }),
+  };
+}
+
+export type DonorRequestView = Awaited<ReturnType<typeof donorView>>;
 
 // ---------- create ----------
 
@@ -124,6 +200,7 @@ export async function createRequest(user: AuthUser, input: CreateRequestInput): 
     select: requestSelect,
   });
 
+  requestEvents.emit('request.changed', { requestId: row.id });
   if (row.status === 'OPEN') requestEvents.emit('request.opened', { requestId: row.id });
   return toView(row, user);
 }
@@ -131,10 +208,10 @@ export async function createRequest(user: AuthUser, input: CreateRequestInput): 
 // ---------- status transitions ----------
 
 /**
- * The one way to change a request's status.
+ * The one way users change a request's status.
  * Locks the request row (SELECT ... FOR UPDATE) so concurrent actions on the same request
- * (confirm vs cancel now; accept vs cancel later) run one after the other, and the second
- * one sees the first one's result instead of a stale status.
+ * (confirm vs cancel, accept vs cancel) run one after the other, and the second one sees the
+ * first one's result instead of a stale status.
  */
 async function transition(
   user: AuthUser,
@@ -143,9 +220,10 @@ async function transition(
   authorize: (user: AuthUser, req: RequestRef) => boolean,
   extra: Prisma.BloodRequestUpdateInput = {},
 ): Promise<RequestView> {
-  const row = await prisma.$transaction(async (tx) => {
-    const [locked] = await tx.$queryRaw<(RequestRef & { status: RequestStatus })[]>`
-      SELECT "status", "hospitalId"::text AS "hospitalId", "createdById"::text AS "createdById"
+  const { row, cancelled, radiusKm } = await prisma.$transaction(async (tx) => {
+    const [locked] = await tx.$queryRaw<(RequestRef & { status: RequestStatus; currentRadiusKm: number })[]>`
+      SELECT "status", "currentRadiusKm",
+             "hospitalId"::text AS "hospitalId", "createdById"::text AS "createdById"
       FROM "BloodRequest"
       WHERE "id" = ${id}::uuid
       FOR UPDATE
@@ -153,15 +231,21 @@ async function transition(
     if (!locked || !authorize(user, locked)) throw notFound();
     assertTransition(locked.status, to);
 
-    return tx.bloodRequest.update({
+    const row = await tx.bloodRequest.update({
       where: { id },
       data: { status: to, ...extra },
       select: requestSelect,
     });
+    // A cancelled request releases everyone still waiting or on their way.
+    const cancelled: CancelledResponse[] = to === 'CANCELLED' ? await cancelResponses(tx, id) : [];
+    return { row, cancelled, radiusKm: locked.currentRadiusKm };
   });
 
   // After commit, never inside the transaction.
-  if (to === 'OPEN') requestEvents.emit('request.opened', { requestId: row.id });
+  emitSystemCancelled(id, cancelled);
+  requestEvents.emit('request.changed', { requestId: id });
+  if (to === 'OPEN') requestEvents.emit('request.opened', { requestId: id });
+  if (to === 'CANCELLED') requestEvents.emit('request.matchingStopped', { requestId: id, radiusKm });
   return toView(row, user);
 }
 
@@ -174,10 +258,29 @@ export const cancelRequest = (user: AuthUser, id: string) => transition(user, id
 
 // ---------- reads ----------
 
-export async function getRequest(user: AuthUser, id: string): Promise<RequestView> {
+/**
+ * Role-shaped request detail:
+ *   staff/admin: request + progress counts + identities of donors who accepted
+ *   family:      request + progress counts (never donor details)
+ *   donor:       donorView (hospital contact only after accepting)
+ */
+export async function getRequest(user: AuthUser, id: string) {
   const row = await prisma.bloodRequest.findUnique({ where: { id }, select: requestSelect });
-  if (!row || !canView(user, row)) throw notFound();
-  return toView(row, user);
+  if (!row) throw notFound();
+
+  if (user.role === 'DONOR') {
+    const response = await prisma.donorResponse.findUnique({
+      where: { requestId_donorId: { requestId: id, donorId: user.id } },
+      select: { id: true, status: true },
+    });
+    if (!response) throw notFound();
+    return donorView(row, response, user.id);
+  }
+
+  if (!canView(user, row)) throw notFound();
+  const progress = await getProgress(prisma, id, row.unitsNeeded);
+  if (user.role === 'FAMILY') return { ...toView(row, user), progress };
+  return { ...toView(row, user), progress, donors: await committedDonors(id) };
 }
 
 export async function listHospitalRequests(user: AuthUser, status?: RequestStatus): Promise<RequestView[]> {

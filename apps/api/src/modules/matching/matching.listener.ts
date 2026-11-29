@@ -3,7 +3,8 @@ import type { Jobs } from '../../queue/jobs.js';
 import { requestEvents } from '../requests/requestEvents.js';
 
 /**
- * When a request becomes OPEN, enqueue its first matching pass. The API never matches in-process:
+ * When a request becomes OPEN, enqueue its first matching pass; when it stops needing donors
+ * (cap reached, fulfilled, cancelled), drop its pending radius-expansion job. The API never matches in-process:
  * the job survives an API crash, gets retries, and the worker owns all matching from then on
  * (initial pass and every radius expansion).
  *
@@ -19,6 +20,16 @@ export function registerMatchingListener(jobs: Jobs): () => void {
       .catch((err: unknown) => logger.error({ err, requestId }, 'Failed to enqueue matching job'));
   };
 
+  const onStopped = ({ requestId, radiusKm }: { requestId: string; radiusKm: number }) => {
+    jobs
+      .cancelExpansion(requestId, radiusKm)
+      .catch((err: unknown) => logger.error({ err, requestId }, 'Failed to cancel expansion job'));
+  };
+
   requestEvents.on('request.opened', onOpened);
-  return () => requestEvents.off('request.opened', onOpened);
+  requestEvents.on('request.matchingStopped', onStopped);
+  return () => {
+    requestEvents.off('request.opened', onOpened);
+    requestEvents.off('request.matchingStopped', onStopped);
+  };
 }

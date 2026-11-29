@@ -103,6 +103,7 @@ export async function findCandidates(tx: Prisma.TransactionClient, q: CandidateQ
 
 /** Request fields matching needs; read under FOR UPDATE by the caller. */
 export interface LockedRequest {
+  hospitalId: string;
   status: RequestStatus;
   bloodGroup: DbBloodGroup;
   unitsNeeded: number;
@@ -113,7 +114,7 @@ export interface LockedRequest {
 /** Locks the request row for the rest of the transaction. Null if it doesn't exist. */
 export async function lockRequest(tx: Prisma.TransactionClient, requestId: string): Promise<LockedRequest | null> {
   const [req] = await tx.$queryRaw<LockedRequest[]>`
-    SELECT "status", "bloodGroup", "unitsNeeded", "currentRadiusKm", "urgency"
+    SELECT "hospitalId"::text AS "hospitalId", "status", "bloodGroup", "unitsNeeded", "currentRadiusKm", "urgency"
     FROM "BloodRequest"
     WHERE "id" = ${requestId}::uuid
     FOR UPDATE

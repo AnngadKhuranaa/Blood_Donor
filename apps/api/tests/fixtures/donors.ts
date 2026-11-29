@@ -100,3 +100,21 @@ export async function createRequest(opts: {
     },
   });
 }
+
+/** Records donors as NOTIFIED for a request (what a matching pass would do). */
+export async function notifyDonors(requestId: string, donorIds: string[]) {
+  await prisma.donorResponse.createMany({ data: donorIds.map((donorId) => ({ requestId, donorId })) });
+}
+
+export async function createStaff(hospitalId: string) {
+  return prisma.user.create({
+    data: {
+      name: 'Nurse Kaur',
+      email: `staff-${++seq}@example.com`,
+      phone: '+91 91111 11111',
+      role: 'HOSPITAL_STAFF',
+      hospitalId,
+      passwordHash: 'fixture-not-a-real-hash',
+    },
+  });
+}

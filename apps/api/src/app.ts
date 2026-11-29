@@ -10,6 +10,7 @@ import { createDonorRouter } from './modules/donors/donors.routes.js';
 import { createAdminRouter } from './modules/hospitals/admin.routes.js';
 import { createHospitalRouter } from './modules/hospitals/hospitals.routes.js';
 import { createRequestRouter } from './modules/requests/requests.routes.js';
+import { createResponseRouter } from './modules/responses/responses.routes.js';
 import { healthRouter } from './routes/health.js';
 
 /** Builds the Express app without listening, so tests can use it with Supertest. */
@@ -30,6 +31,7 @@ export function createApp() {
   app.use('/api/hospitals', createHospitalRouter());
   app.use('/api/admin', createAdminRouter());
   app.use('/api', createRequestRouter());
+  app.use('/api', createResponseRouter());
 
   app.use(notFoundHandler);
   app.use(errorHandler);
