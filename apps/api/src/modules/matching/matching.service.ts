@@ -2,7 +2,7 @@ import { ELIGIBILITY, MATCHING } from '../../config/rules.js';
 import { compatibleDonorGroups, fromDbBloodGroup, toDbBloodGroup } from '../../domain/compatibility.js';
 import { lastDonationCutoff, latestDobForAge } from '../../domain/eligibility.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import type { BloodGroup as DbBloodGroup, RequestStatus } from '../../generated/prisma/enums.js';
+import type { BloodGroup as DbBloodGroup, RequestStatus, Urgency } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
 
 /*
@@ -101,6 +101,59 @@ export async function findCandidates(tx: Prisma.TransactionClient, q: CandidateQ
   return rows.map((r) => ({ donorId: r.donorId, distanceKm: Math.round(r.distanceM / 10) / 100 }));
 }
 
+/** Request fields matching needs; read under FOR UPDATE by the caller. */
+export interface LockedRequest {
+  status: RequestStatus;
+  bloodGroup: DbBloodGroup;
+  unitsNeeded: number;
+  currentRadiusKm: number;
+  urgency: Urgency;
+}
+
+/** Locks the request row for the rest of the transaction. Null if it doesn't exist. */
+export async function lockRequest(tx: Prisma.TransactionClient, requestId: string): Promise<LockedRequest | null> {
+  const [req] = await tx.$queryRaw<LockedRequest[]>`
+    SELECT "status", "bloodGroup", "unitsNeeded", "currentRadiusKm", "urgency"
+    FROM "BloodRequest"
+    WHERE "id" = ${requestId}::uuid
+    FOR UPDATE
+  `;
+  return req ?? null;
+}
+
+/**
+ * Finds donors at `radiusKm` and records them as NOTIFIED (+ lastAlertedAt), inside the
+ * caller's transaction. The caller must hold the request lock and have checked it is OPEN.
+ */
+export async function notifyNewDonors(
+  tx: Prisma.TransactionClient,
+  requestId: string,
+  req: Pick<LockedRequest, 'bloodGroup' | 'unitsNeeded'>,
+  radiusKm: number,
+  now: Date,
+): Promise<Candidate[]> {
+  const notified = await findCandidates(tx, {
+    requestId,
+    recipientGroup: req.bloodGroup,
+    radiusKm,
+    limit: MATCHING.BATCH_SIZE_PER_UNIT * req.unitsNeeded,
+    now,
+  });
+
+  if (notified.length > 0) {
+    const donorIds = notified.map((c) => c.donorId);
+    await tx.donorResponse.createMany({
+      data: donorIds.map((donorId) => ({ requestId, donorId, status: 'NOTIFIED', notifiedAt: now })),
+      skipDuplicates: true,
+    });
+    await tx.donorProfile.updateMany({
+      where: { userId: { in: donorIds } },
+      data: { lastAlertedAt: now },
+    });
+  }
+  return notified;
+}
+
 export type MatchingResult =
   | { status: 'MATCHED'; requestId: string; radiusKm: number; notified: Candidate[] }
   | { status: 'SKIPPED'; requestId: string; reason: 'NOT_FOUND' | 'NOT_OPEN' };
@@ -114,39 +167,13 @@ export async function runMatching(requestId: string, opts: { now?: Date } = {}):
   const now = opts.now ?? new Date();
 
   return prisma.$transaction(async (tx) => {
-    // Lock the request: serialises matching passes for the same request (and, later, with
-    // accept/cancel), and makes sure it is still OPEN while we notify.
-    const [req] = await tx.$queryRaw<
-      { status: RequestStatus; bloodGroup: DbBloodGroup; unitsNeeded: number; currentRadiusKm: number }[]
-    >`
-      SELECT "status", "bloodGroup", "unitsNeeded", "currentRadiusKm"
-      FROM "BloodRequest"
-      WHERE "id" = ${requestId}::uuid
-      FOR UPDATE
-    `;
+    // Lock the request: serialises matching passes for the same request (and accept/cancel),
+    // and makes sure it is still OPEN while we notify.
+    const req = await lockRequest(tx, requestId);
     if (!req) return { status: 'SKIPPED', requestId, reason: 'NOT_FOUND' };
     if (req.status !== 'OPEN') return { status: 'SKIPPED', requestId, reason: 'NOT_OPEN' };
 
-    const notified = await findCandidates(tx, {
-      requestId,
-      recipientGroup: req.bloodGroup,
-      radiusKm: req.currentRadiusKm,
-      limit: MATCHING.BATCH_SIZE_PER_UNIT * req.unitsNeeded,
-      now,
-    });
-
-    if (notified.length > 0) {
-      const donorIds = notified.map((c) => c.donorId);
-      await tx.donorResponse.createMany({
-        data: donorIds.map((donorId) => ({ requestId, donorId, status: 'NOTIFIED', notifiedAt: now })),
-        skipDuplicates: true,
-      });
-      await tx.donorProfile.updateMany({
-        where: { userId: { in: donorIds } },
-        data: { lastAlertedAt: now },
-      });
-    }
-
+    const notified = await notifyNewDonors(tx, requestId, req, req.currentRadiusKm, now);
     return { status: 'MATCHED', requestId, radiusKm: req.currentRadiusKm, notified };
   });
 }

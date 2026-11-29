@@ -1,28 +1,22 @@
 import { logger } from '../../lib/logger.js';
+import type { Jobs } from '../../queue/jobs.js';
 import { requestEvents } from '../requests/requestEvents.js';
-import { runMatching } from './matching.service.js';
 
 /**
- * Runs a matching pass whenever a request becomes OPEN.
+ * When a request becomes OPEN, enqueue its first matching pass. The API never matches in-process:
+ * the job survives an API crash, gets retries, and the worker owns all matching from then on
+ * (initial pass and every radius expansion).
  *
  * Registered once per process (server.ts), not in createApp(), so tests that build many apps
- * don't stack listeners. Runs after the HTTP response is sent and must never throw: an
- * EventEmitter listener that rejects would become an unhandled rejection.
- * Prompt 7 replaces the body with "enqueue a BullMQ job" so it survives restarts and retries.
- *
- * Returns an unsubscribe function (used by tests).
+ * don't stack listeners. Must never throw: a rejecting EventEmitter listener would be an
+ * unhandled rejection. Returns an unsubscribe function (used by tests).
  */
-export function registerMatchingListener(): () => void {
+export function registerMatchingListener(jobs: Jobs): () => void {
   const onOpened = ({ requestId }: { requestId: string }) => {
-    runMatching(requestId)
-      .then((result) => {
-        if (result.status === 'MATCHED') {
-          logger.info({ requestId, radiusKm: result.radiusKm, notified: result.notified.length }, 'Matching pass done');
-        } else {
-          logger.warn({ requestId, reason: result.reason }, 'Matching skipped');
-        }
-      })
-      .catch((err: unknown) => logger.error({ err, requestId }, 'Matching failed'));
+    jobs
+      .startMatching(requestId)
+      .then(() => logger.info({ requestId }, 'Matching job enqueued'))
+      .catch((err: unknown) => logger.error({ err, requestId }, 'Failed to enqueue matching job'));
   };
 
   requestEvents.on('request.opened', onOpened);

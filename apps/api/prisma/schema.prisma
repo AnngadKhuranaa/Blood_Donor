@@ -159,6 +159,8 @@ model BloodRequest {
   notes           String?
   /// Set when hospital staff reject a family request; shown to the family.
   rejectionReason String?
+  /// Set by radius expansion when the max radius was reached and there are still too few donors.
+  needsEscalation Boolean       @default(false)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 

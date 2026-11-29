@@ -47,6 +47,18 @@ export const MATCHING = {
   BATCH_SIZE_PER_UNIT: 25,
 } as const;
 
+export const QUEUES = {
+  NOTIFY: {
+    /** Total tries per notification job (first try + retries). */
+    ATTEMPTS: 5,
+    /** Exponential backoff base: 15s, 30s, 60s, 120s. */
+    BACKOFF_MS: 15_000,
+    CONCURRENCY: 10,
+  },
+  /** How often the expire-requests job checks for requests past neededBy. */
+  EXPIRE_EVERY_MS: 60_000,
+} as const;
+
 export const ACCEPTANCE = {
   /** Accept up to unitsNeeded + BUFFER donors (covers no-shows). */
   BUFFER: 1,

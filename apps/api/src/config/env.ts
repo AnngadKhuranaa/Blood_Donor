@@ -9,8 +9,23 @@ const envSchema = z.object({
     .default('info'),
   CORS_ORIGIN: z.string().default('http://localhost:3001'),
   DATABASE_URL: z.string().url(),
-  // Not used until the queue is added; validated so misconfig fails fast later.
-  REDIS_URL: z.string().url().optional(),
+  /** BullMQ. The API enqueues; the worker (npm run worker) processes. */
+  REDIS_URL: z.string().url().default('redis://localhost:6380'),
+  /** Public web app URL, used for links in notifications. */
+  APP_URL: z.string().url().default('http://localhost:3001'),
+
+  // Email. If SMTP_HOST is unset, emails are logged instead of sent (dev).
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  EMAIL_FROM: z.string().default('Pulse <alerts@pulse.local>'),
+
+  // FCM web push via a Firebase service account. All three or none; if unset, push is skipped.
+  FIREBASE_PROJECT_ID: z.string().optional(),
+  FIREBASE_CLIENT_EMAIL: z.string().optional(),
+  /** Paste with literal \n sequences; they are turned into newlines. */
+  FIREBASE_PRIVATE_KEY: z.string().optional(),
 
   // Auth
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 chars'),

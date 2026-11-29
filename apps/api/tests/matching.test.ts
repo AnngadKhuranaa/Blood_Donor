@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { ELIGIBILITY, MATCHING } from '../src/config/rules.js';
 import { checkEligibility, lastDonationCutoff, latestDobForAge } from '../src/domain/eligibility.js';
@@ -7,6 +7,7 @@ import { registerMatchingListener } from '../src/modules/matching/matching.liste
 import { runMatching, type MatchingResult } from '../src/modules/matching/matching.service.js';
 import { AMBALA, createDonor, createRequest, daysAgo, yearsAgo, type DonorFixture } from './fixtures/donors.js';
 import { createHospital, loginAs } from './helpers.js';
+import { createMockJobs } from './mocks/jobs.js';
 
 let hospitalId: string;
 
@@ -248,10 +249,11 @@ describe('concurrency', () => {
 });
 
 describe('hooked to request.opened', () => {
-  it('a staff-created request triggers matching without a manual call', async () => {
-    const unsubscribe = registerMatchingListener();
+  it('a staff-created request enqueues its first matching job (the API does not match in-process)', async () => {
+    const jobs = createMockJobs();
+    const unsubscribe = registerMatchingListener(jobs);
     try {
-      const donor = await createDonor({ group: 'O-', km: 2 });
+      await createDonor({ group: 'O-', km: 2 });
       const app = createApp();
       const { agent } = await loginAs(app, 'HOSPITAL_STAFF', { hospitalId });
 
@@ -264,11 +266,28 @@ describe('hooked to request.opened', () => {
       });
       expect(res.status).toBe(201);
 
-      // Matching runs after the response is sent.
-      await vi.waitFor(async () => {
-        const rows = await prisma.donorResponse.findMany({ where: { requestId: res.body.request.id } });
-        expect(rows.map((r) => r.donorId)).toEqual([donor]);
+      expect(jobs.startMatching).toHaveBeenCalledExactlyOnceWith(res.body.request.id);
+      expect(await prisma.donorResponse.count()).toBe(0); // the worker does that
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('a failing enqueue is logged, never thrown into the request', async () => {
+    const jobs = createMockJobs();
+    jobs.startMatching.mockRejectedValueOnce(new Error('redis down'));
+    const unsubscribe = registerMatchingListener(jobs);
+    try {
+      const { agent } = await loginAs(createApp(), 'HOSPITAL_STAFF', { hospitalId });
+      const res = await agent.post('/api/requests').send({
+        patientInitials: 'RK',
+        bloodGroup: 'A+',
+        unitsNeeded: 1,
+        urgency: 'HIGH',
+        neededBy: new Date(Date.now() + 3_600_000).toISOString(),
       });
+      expect(res.status).toBe(201);
+      expect(jobs.startMatching).toHaveBeenCalledOnce();
     } finally {
       unsubscribe();
     }
