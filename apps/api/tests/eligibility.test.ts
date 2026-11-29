@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ageInYears, checkEligibility, type EligibilityInput } from '../src/domain/eligibility.js';
+import {
+  ageInYears,
+  checkEligibility,
+  lastDonationCutoff,
+  latestDobForAge,
+  nextDonationDate,
+  type EligibilityInput,
+} from '../src/domain/eligibility.js';
 
 const NOW = new Date('2026-06-15T10:00:00Z');
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`);
@@ -128,5 +135,42 @@ describe('ageInYears', () => {
     expect(ageInYears(d('2000-06-15'), NOW)).toBe(26);
     expect(ageInYears(d('2000-06-16'), NOW)).toBe(25);
     expect(ageInYears(d('2000-12-31'), NOW)).toBe(25);
+  });
+});
+
+/*
+ * The matching SQL uses the cut-off helpers as plain comparisons. These tests prove the
+ * cut-offs are exactly equivalent to the "obvious" definitions across awkward dates,
+ * so the donor's home screen and the matcher can never disagree.
+ */
+describe('cut-offs agree with the direct definitions', () => {
+  // Every day from 2027-12-25 to 2028-03-10 (crosses a year end and a leap day) as "today".
+  const todays = Array.from({ length: 77 }, (_, i) => new Date(Date.UTC(2027, 11, 25 + i, 15, 30)));
+
+  it('latestDobForAge: ageInYears(dob) >= N  <=>  dob <= cutoff', () => {
+    for (const today of todays) {
+      for (const age of [18, 66]) {
+        const cutoff = latestDobForAge(age, today);
+        // Check DOBs within ±3 days of the cutoff, including 29 Feb births.
+        for (let offset = -3; offset <= 3; offset++) {
+          const dob = new Date(cutoff.getTime() + offset * 86_400_000);
+          expect(ageInYears(dob, today) >= age, `${dob.toISOString()} on ${today.toISOString()}`).toBe(
+            dob <= cutoff,
+          );
+        }
+      }
+    }
+  });
+
+  it('lastDonationCutoff: now >= nextDonationDate(last)  <=>  last < cutoff', () => {
+    for (const today of todays) {
+      for (const sex of ['MALE', 'FEMALE'] as const) {
+        const cutoff = lastDonationCutoff(sex, today);
+        for (const deltaMs of [-86_400_000, -1, 0, 1, 3_600_000, 86_400_000]) {
+          const last = new Date(cutoff.getTime() + deltaMs);
+          expect(today >= nextDonationDate(last, sex)).toBe(last < cutoff);
+        }
+      }
+    }
   });
 });

@@ -9,6 +9,10 @@ import type { Sex } from '../generated/prisma/enums.js';
  * to matching, because they depend on other rows, not on the profile.
  *
  * All date math is by UTC calendar day: "eligible again on 14 Feb" means from 00:00 UTC that day.
+ *
+ * The age and interval rules are expressed as cut-off values (latestDobForAge,
+ * lastDonationCutoff) so the matching SQL can use exactly the same boundaries as a plain
+ * `dob <= $x` / `lastDonationAt < $y` comparison. One definition, two consumers.
  */
 
 export type IneligibilityReason =
@@ -39,7 +43,8 @@ export interface EligibilityResult {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const startOfUtcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+export const startOfUtcDay = (d: Date) =>
+  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 
 const addUtcYears = (d: Date, years: number) =>
   new Date(Date.UTC(d.getUTCFullYear() + years, d.getUTCMonth(), d.getUTCDate()));
@@ -54,10 +59,32 @@ export function ageInYears(dateOfBirth: Date, on: Date): number {
   return age;
 }
 
+/**
+ * Latest date of birth for someone who is at least `age` on `now`'s UTC day:
+ * ageInYears(dob, now) >= age  <=>  dob <= latestDobForAge(age, now).
+ * Same month/day `age` years back, clamped to month end (today 29 Feb -> 28 Feb in a non-leap year).
+ */
+export function latestDobForAge(age: number, now: Date): Date {
+  const year = now.getUTCFullYear() - age;
+  const month = now.getUTCMonth();
+  const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(now.getUTCDate(), lastDayOfMonth)));
+}
+
 /** First day the donor may donate again after `lastDonationAt`. */
 export function nextDonationDate(lastDonationAt: Date, sex: Sex): Date {
   const days = ELIGIBILITY.MIN_INTERVAL_DAYS[sex];
   return new Date(startOfUtcDay(lastDonationAt).getTime() + days * DAY_MS);
+}
+
+/**
+ * Interval rule as a cut-off: the donor may donate on `now` iff lastDonationAt < this instant.
+ * Derivation: now >= startOfDay(last) + N days  <=>  startOfDay(last) <= today - N days
+ *             <=>  last < today - (N - 1) days.
+ */
+export function lastDonationCutoff(sex: Sex, now: Date): Date {
+  const days = ELIGIBILITY.MIN_INTERVAL_DAYS[sex];
+  return new Date(startOfUtcDay(now).getTime() - (days - 1) * DAY_MS);
 }
 
 export function checkEligibility(donor: EligibilityInput, now: Date = new Date()): EligibilityResult {
@@ -66,11 +93,10 @@ export function checkEligibility(donor: EligibilityInput, now: Date = new Date()
   const clearsOn: Date[] = [];
   let needsAction = false;
 
-  const age = ageInYears(donor.dateOfBirth, now);
-  if (age < ELIGIBILITY.MIN_AGE_YEARS) {
+  if (donor.dateOfBirth > latestDobForAge(ELIGIBILITY.MIN_AGE_YEARS, now)) {
     reasons.push('UNDER_MIN_AGE');
     clearsOn.push(addUtcYears(donor.dateOfBirth, ELIGIBILITY.MIN_AGE_YEARS));
-  } else if (age > ELIGIBILITY.MAX_AGE_YEARS) {
+  } else if (donor.dateOfBirth <= latestDobForAge(ELIGIBILITY.MAX_AGE_YEARS + 1, now)) {
     reasons.push('OVER_MAX_AGE');
     needsAction = true; // never clears
   }
@@ -80,12 +106,9 @@ export function checkEligibility(donor: EligibilityInput, now: Date = new Date()
     needsAction = true;
   }
 
-  if (donor.lastDonationAt) {
-    const next = nextDonationDate(donor.lastDonationAt, donor.sex);
-    if (now < next) {
-      reasons.push('DONATION_INTERVAL');
-      clearsOn.push(next);
-    }
+  if (donor.lastDonationAt && donor.lastDonationAt >= lastDonationCutoff(donor.sex, now)) {
+    reasons.push('DONATION_INTERVAL');
+    clearsOn.push(nextDonationDate(donor.lastDonationAt, donor.sex));
   }
 
   if (!donor.isAvailable) {
