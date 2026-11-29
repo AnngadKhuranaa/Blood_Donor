@@ -29,3 +29,4 @@ Pulse: emergency blood donor matcher. Monorepo: `apps/web` (Next.js + TS + Tailw
 - `npm run worker -w apps/api`
 - `npm test -w apps/api` — needs docker up; runs against `pulse_test` DB (auto-created, truncated per test)
 - `npm run db:migrate -w apps/api` — Prisma migrate dev; `db:generate` regenerates the client
+- `npm run db:seed -w apps/api` — demo data (empty DB only; add `-- --reset` to wipe first). Prints demo logins
