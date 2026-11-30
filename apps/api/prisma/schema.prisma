@@ -181,6 +181,8 @@ model DonorResponse {
   status      ResponseStatus @default(NOTIFIED)
   notifiedAt  DateTime       @default(now())
   respondedAt DateTime?
+  /// Last status change (donor or staff or system). Feeds the activity timeline (ARRIVED / NO_SHOW times).
+  updatedAt   DateTime       @default(now()) @updatedAt
 
   request BloodRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   donor   DonorProfile @relation(fields: [donorId], references: [userId], onDelete: Cascade)

@@ -7,11 +7,15 @@ import { Wordmark } from "@/components/Logo";
 import { Card, ErrorNote, btn, errorMessage, input } from "@/components/ui";
 import { api } from "@/lib/api";
 
-/** Donor sign-up. Creates the account; the donor profile is filled in on /donor/onboarding. */
+/**
+ * Self sign-up for donors and families. Donors continue to onboarding (their profile);
+ * families go straight to raising a request. Hospital staff accounts are created separately.
+ */
 export default function JoinPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [role, setRole] = useState<"DONOR" | "FAMILY">("DONOR");
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -19,13 +23,14 @@ export default function JoinPage() {
     setPending(true);
     setError(null);
     try {
-      await api.auth.registerDonor({
+      await api.auth.register({
         name: String(f.get("name")),
         email: String(f.get("email")),
         phone: String(f.get("phone")),
         password: String(f.get("password")),
+        role,
       });
-      router.replace("/donor/onboarding");
+      router.replace(role === "DONOR" ? "/donor/onboarding" : "/family/new");
     } catch (err) {
       setError(errorMessage(err));
       setPending(false);
@@ -38,11 +43,39 @@ export default function JoinPage() {
         <Wordmark />
       </Link>
       <Card>
-        <h1 className="text-2xl font-semibold tracking-tight">Become a donor</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {role === "DONOR" ? "Become a donor" : "Get help finding donors"}
+        </h1>
         <p className="mt-1 text-ink-muted">
-          Your phone number stays private until you choose to help with a request.
+          {role === "DONOR"
+            ? "Your phone number stays private until you choose to help with a request."
+            : "Raise a request with the hospital treating your family member. They confirm it, then we alert donors."}
         </p>
         <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-4">
+          <fieldset className="grid grid-cols-2 gap-2 rounded-2xl bg-cream p-1">
+            <legend className="sr-only">I am</legend>
+            {(
+              [
+                ["DONOR", "I want to donate"],
+                ["FAMILY", "I need blood"],
+              ] as const
+            ).map(([value, label]) => (
+              <label
+                key={value}
+                className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl px-2 text-center text-sm font-semibold text-ink-muted transition has-checked:bg-white has-checked:text-blood has-checked:shadow-soft has-focus-visible:outline-2 has-focus-visible:outline-blood"
+              >
+                <input
+                  type="radio"
+                  name="role"
+                  value={value}
+                  checked={role === value}
+                  onChange={() => setRole(value)}
+                  className="sr-only"
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             Full name
             <input name="name" autoComplete="name" required maxLength={100} className={input} />
@@ -83,7 +116,7 @@ export default function JoinPage() {
         </form>
       </Card>
       <p className="text-center text-sm text-ink-muted">
-        Already a donor?{" "}
+        Already have an account?{" "}
         <Link href="/login" className="font-semibold text-blood underline-offset-4 hover:underline">
           Sign in
         </Link>

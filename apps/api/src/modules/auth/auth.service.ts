@@ -113,8 +113,15 @@ export async function logout(refreshToken: string | undefined): Promise<void> {
   });
 }
 
-export async function getMe(userId: string): Promise<PublicUser> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: publicUserSelect });
+/** The current user; staff also get their hospital (console header, verification banner). */
+export async function getMe(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      ...publicUserSelect,
+      hospital: { select: { id: true, name: true, city: true, verificationStatus: true } },
+    },
+  });
   if (!user) throw AppError.unauthorized('User no longer exists');
   return user;
 }

@@ -98,3 +98,137 @@ export interface Donation {
   requestId: string | null;
   hospital: { id: string; name: string; city: string };
 }
+
+export type VerificationStatus = "PENDING" | "VERIFIED" | "REJECTED";
+export type RequestSource = "HOSPITAL" | "FAMILY";
+
+/** GET /auth/me: staff also get their hospital. */
+export interface Me extends User {
+  hospital: { id: string; name: string; city: string; verificationStatus: VerificationStatus } | null;
+}
+
+/** Counts only, never identities: safe for family users and broadcasts. */
+export interface RequestProgress {
+  notified: number;
+  accepted: number;
+  arrived: number;
+  donated: number;
+  declined: number;
+  noShow: number;
+  cancelled: number;
+  /** accepted + arrived + donated */
+  confirmed: number;
+  unitsNeeded: number;
+  /** unitsNeeded + buffer: the most donors that can confirm. */
+  cap: number;
+}
+
+/** Socket `request:update` payload (hospital room and request:{id} room). */
+export interface RequestSummary {
+  id: string;
+  hospitalId: string;
+  status: RequestStatus;
+  urgency: Urgency;
+  unitsNeeded: number;
+  currentRadiusKm: number;
+  needsEscalation: boolean;
+  updatedAt: string;
+  progress: RequestProgress;
+}
+
+/** A request as staff, admin and family see it (lists and detail). */
+export interface BloodRequestView {
+  id: string;
+  hospitalId: string;
+  createdById: string;
+  source: RequestSource;
+  patientInitials: string;
+  bloodGroup: BloodGroup;
+  unitsNeeded: number;
+  urgency: Urgency;
+  status: RequestStatus;
+  currentRadiusKm: number;
+  needsEscalation: boolean;
+  neededBy: string;
+  notes: string | null;
+  rejectionReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  hospital: { id: string; name: string; address: string; city: string; phone: string; location?: LatLng | null };
+  /** Staff/admin only: who raised it, so staff can phone a family to verify. */
+  createdBy?: { id: string; name: string; phone: string };
+  progress: RequestProgress;
+}
+
+/** A donor who accepted: the only donors the hospital can identify. */
+export interface CommittedDonor {
+  responseId: string;
+  donorId: string;
+  name: string;
+  phone: string;
+  bloodGroup: BloodGroup;
+  status: ResponseStatus;
+  respondedAt: string | null;
+  /** Rounded to ~100 m. */
+  location: LatLng | null;
+  distanceKm: number | null;
+}
+
+export type ActivityType =
+  | "CREATED"
+  | "ALERTED"
+  | "ACCEPTED"
+  | "DECLINED"
+  | "ARRIVED"
+  | "NO_SHOW"
+  | "DONATED"
+  | "RELEASED"
+  | "CLOSED";
+
+export interface ActivityEvent {
+  at: string;
+  type: ActivityType;
+  count?: number;
+  donorName?: string;
+  status?: RequestStatus;
+  source?: RequestSource;
+}
+
+export interface StaffRequestDetail extends BloodRequestView {
+  donors: CommittedDonor[];
+  activity: ActivityEvent[];
+}
+
+export interface CreateRequestInput {
+  hospitalId?: string;
+  patientInitials: string;
+  bloodGroup: BloodGroup;
+  unitsNeeded: number;
+  urgency: Urgency;
+  neededBy: string; // ISO with offset
+  notes?: string;
+}
+
+/** GET /hospitals?verified=true */
+export interface PublicHospital {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  phone: string;
+  lat: number;
+  lng: number;
+  distanceKm: number | null;
+}
+
+/** GET /admin/hospitals */
+export interface HospitalRecord {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  phone: string;
+  licenseNumber: string;
+  verificationStatus: VerificationStatus;
+  createdAt: string;
+}

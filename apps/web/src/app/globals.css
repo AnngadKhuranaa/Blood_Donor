@@ -121,3 +121,33 @@ body {
 .pulse-marker--me {
   background: #2563eb;
 }
+.pulse-marker--donor {
+  background: var(--color-fulfilled);
+}
+
+/* Console map: dark tiles from the same OSM source (no extra provider), markers untouched. */
+.leaflet-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6);
+}
+.leaflet-dark .leaflet-control-attribution {
+  background: rgb(18 24 33 / 0.8);
+  color: var(--color-console-muted);
+}
+.leaflet-dark .leaflet-control-attribution a {
+  color: var(--color-console-text);
+}
+
+/* Console counters flash when their value changes (keyed remount restarts it). */
+@keyframes counter-flash {
+  from {
+    background-color: rgb(229 72 77 / 0.25);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .counter-flash {
+    animation: counter-flash 1.2s ease-out;
+  }
+}

@@ -1,4 +1,19 @@
-import type { Donation, DonorProfile, DonorProfileInput, DonorRequest, User } from "./types";
+import type {
+  BloodRequestView,
+  CreateRequestInput,
+  Donation,
+  DonorProfile,
+  DonorProfileInput,
+  DonorRequest,
+  HospitalRecord,
+  Me,
+  PublicHospital,
+  RequestStatus,
+  Role,
+  StaffRequestDetail,
+  User,
+  VerificationStatus,
+} from "./types";
 
 /*
  * Typed client for the Pulse API.
@@ -75,17 +90,14 @@ async function call<T>(path: string, { method = "GET", body, skipRefresh = false
 
 export const api = {
   auth: {
-    me: () => call<{ user: User }>("/auth/me").then((r) => r.user),
+    me: () => call<{ user: Me }>("/auth/me").then((r) => r.user),
     login: (email: string, password: string) =>
       call<{ user: User }>("/auth/login", { method: "POST", body: { email, password }, skipRefresh: true }).then(
         (r) => r.user,
       ),
-    registerDonor: (input: { name: string; email: string; phone: string; password: string }) =>
-      call<{ user: User }>("/auth/register", {
-        method: "POST",
-        body: { ...input, role: "DONOR" },
-        skipRefresh: true,
-      }).then((r) => r.user),
+    /** Self sign-up for donors and families. Staff sign-up needs a registered hospital first. */
+    register: (input: { name: string; email: string; phone: string; password: string; role: Extract<Role, "DONOR" | "FAMILY"> }) =>
+      call<{ user: User }>("/auth/register", { method: "POST", body: input, skipRefresh: true }).then((r) => r.user),
     logout: () => call<void>("/auth/logout", { method: "POST", skipRefresh: true }),
   },
 
@@ -108,5 +120,43 @@ export const api = {
     accept: (id: string) =>
       call<{ request: DonorRequest }>(`/requests/${id}/accept`, { method: "POST" }).then((r) => r.request),
     decline: (id: string) => call<{ response: { responseId: string; status: string } }>(`/requests/${id}/decline`, { method: "POST" }),
+    create: (input: CreateRequestInput) =>
+      call<{ request: BloodRequestView }>("/requests", { method: "POST", body: input }).then((r) => r.request),
+    cancel: (id: string) =>
+      call<{ request: BloodRequestView }>(`/requests/${id}/cancel`, { method: "POST" }).then((r) => r.request),
+  },
+
+  /** HOSPITAL_STAFF */
+  staff: {
+    list: (status?: RequestStatus) =>
+      call<{ requests: BloodRequestView[] }>(`/hospital/requests${status ? `?status=${status}` : ""}`).then(
+        (r) => r.requests,
+      ),
+    get: (id: string) => call<{ request: StaffRequestDetail }>(`/requests/${id}`).then((r) => r.request),
+    confirm: (id: string) => call<{ request: BloodRequestView }>(`/requests/${id}/confirm`, { method: "POST" }),
+    reject: (id: string, reason: string) =>
+      call<{ request: BloodRequestView }>(`/requests/${id}/reject`, { method: "POST", body: { reason } }),
+    setResponseStatus: (responseId: string, status: "ARRIVED" | "DONATED" | "NO_SHOW") =>
+      call<unknown>(`/responses/${responseId}/status`, { method: "POST", body: { status } }),
+  },
+
+  family: {
+    list: () => call<{ requests: BloodRequestView[] }>("/family/requests").then((r) => r.requests),
+    get: (id: string) => call<{ request: BloodRequestView }>(`/requests/${id}`).then((r) => r.request),
+  },
+
+  hospitals: {
+    /** Verified only; nearest first when `near` is given. */
+    verified: (near?: { lat: number; lng: number }) =>
+      call<{ hospitals: PublicHospital[] }>(
+        `/hospitals?verified=true${near ? `&near=${near.lat},${near.lng}` : ""}`,
+      ).then((r) => r.hospitals),
+  },
+
+  admin: {
+    hospitals: (status: VerificationStatus) =>
+      call<{ hospitals: HospitalRecord[] }>(`/admin/hospitals?status=${status}`).then((r) => r.hospitals),
+    verify: (id: string) => call<{ hospital: HospitalRecord }>(`/admin/hospitals/${id}/verify`, { method: "POST" }),
+    reject: (id: string) => call<{ hospital: HospitalRecord }>(`/admin/hospitals/${id}/reject`, { method: "POST" }),
   },
 };

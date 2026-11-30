@@ -9,14 +9,14 @@ import { UrgencyBadge } from "@/components/UrgencyBadge";
 import { Card, ErrorNote, FullScreenLoader, btn, errorMessage } from "@/components/ui";
 import { api, isApiError } from "@/lib/api";
 import { REASON_COPY, formatDate, formatDay, formatDistance } from "@/lib/format";
-import { useDonorEvents } from "@/lib/realtime";
+import { useRealtimeEvents } from "@/lib/realtime";
 import type { DonorProfile, DonorRequest } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
-import { useDonor } from "./DonorGate";
+import { useUser } from "@/components/RoleGate";
 import { DonorHeader } from "./DonorHeader";
 
 export function HomeScreen() {
-  const user = useDonor();
+  const user = useUser();
   const router = useRouter();
   const profile = useLoad(api.donor.profile);
   const alerts = useLoad(api.donor.alerts);
@@ -27,7 +27,7 @@ export function HomeScreen() {
   }, [needsOnboarding, router]);
 
   // New alert, accepted elsewhere, covered, donated: refresh both cards.
-  useDonorEvents(() => {
+  useRealtimeEvents(() => {
     alerts.reload();
     profile.reload();
   });

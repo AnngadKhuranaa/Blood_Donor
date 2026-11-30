@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { FullScreenLoader, btn, errorMessage } from "@/components/ui";
 import { api, isApiError } from "@/lib/api";
-import { useDonorEvents } from "@/lib/realtime";
+import { useRealtimeEvents } from "@/lib/realtime";
 import type { DonorRequest } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
 import { AcceptedView } from "./AcceptedView";
@@ -22,8 +22,8 @@ export function RequestScreen() {
   const { id } = useParams<{ id: string }>();
   const req = useLoad(() => api.requests.get(id), id);
 
-  useDonorEvents((e) => {
-    if (e.requestId === id) req.reload();
+  useRealtimeEvents((e) => {
+    if (e.type !== "request:update" && e.requestId === id) req.reload();
   });
 
   if (req.error) {

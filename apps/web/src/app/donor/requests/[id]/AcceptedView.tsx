@@ -6,12 +6,12 @@ import { api } from "@/lib/api";
 import { formatDateTime, unitsLabel } from "@/lib/format";
 import type { DonorRequest } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
-import { useDonor } from "../../DonorGate";
+import { useUser } from "@/components/RoleGate";
 import { DonorHeader } from "../../DonorHeader";
 
 /** After accepting: everything needed to get there. Contact fields arrive only now (API privacy rule). */
 export function AcceptedView({ request }: { request: DonorRequest }) {
-  const user = useDonor();
+  const user = useUser();
   const { hospital } = request;
   const me = useLoad(api.donor.profile).data?.location ?? null;
   const arrived = request.myResponse.status === "ARRIVED";

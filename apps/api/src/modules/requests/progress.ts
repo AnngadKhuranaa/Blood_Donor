@@ -29,7 +29,34 @@ export async function getProgress(db: Db, requestId: string, unitsNeeded: number
     where: { requestId },
     _count: { _all: true },
   });
-  const n = (s: ResponseStatus) => groups.find((g) => g.status === s)?._count._all ?? 0;
+  return toProgress((s) => groups.find((g) => g.status === s)?._count._all ?? 0, unitsNeeded);
+}
+
+/** Progress for many requests in one query (dashboard / family list), keyed by request id. */
+export async function getProgressMany(
+  db: Db,
+  requests: readonly { id: string; unitsNeeded: number }[],
+): Promise<Map<string, RequestProgress>> {
+  const groups =
+    requests.length === 0
+      ? []
+      : await db.donorResponse.groupBy({
+          by: ['requestId', 'status'],
+          where: { requestId: { in: requests.map((r) => r.id) } },
+          _count: { _all: true },
+        });
+  return new Map(
+    requests.map((r) => [
+      r.id,
+      toProgress(
+        (s) => groups.find((g) => g.requestId === r.id && g.status === s)?._count._all ?? 0,
+        r.unitsNeeded,
+      ),
+    ]),
+  );
+}
+
+function toProgress(n: (s: ResponseStatus) => number, unitsNeeded: number): RequestProgress {
   return {
     notified: n('NOTIFIED'),
     accepted: n('ACCEPTED'),

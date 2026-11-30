@@ -7,7 +7,7 @@ import type { LatLng } from "@/lib/types";
 
 export interface MapMarker {
   position: LatLng;
-  kind: "hospital" | "me";
+  kind: "hospital" | "me" | "donor";
   label: string;
   /** Pin the user can drag to correct their location. */
   draggable?: boolean;
@@ -22,6 +22,8 @@ export function LeafletMap({
   center,
   zoom = 13,
   markers = [],
+  circle,
+  theme = "light",
   onPick,
   className = "h-56 w-full",
   label = "Map",
@@ -30,6 +32,10 @@ export function LeafletMap({
   center: LatLng;
   zoom?: number;
   markers?: MapMarker[];
+  /** e.g. the current search radius around the hospital. */
+  circle?: { center: LatLng; radiusKm: number };
+  /** "dark" inverts the OSM tiles for the console (CSS filter, same tile source). */
+  theme?: "light" | "dark";
   onPick?: (p: LatLng) => void;
   className?: string;
   label?: string;
@@ -70,12 +76,15 @@ export function LeafletMap({
   }, [initial, pickable]);
 
   // Compare by value: callers build a new markers array on every render.
-  const markersKey = JSON.stringify(markers);
+  const markersKey = JSON.stringify({ markers, circle });
   useEffect(() => {
     const current = map.current;
     if (!ready || !current) return;
     const { L, map: m, layer } = current;
-    const list = JSON.parse(markersKey) as MapMarker[];
+    const { markers: list, circle: ring } = JSON.parse(markersKey) as {
+      markers: MapMarker[];
+      circle?: { center: LatLng; radiusKm: number };
+    };
 
     m.invalidateSize(); // fit against the real size, not the size at creation
     layer.clearLayers();
@@ -95,10 +104,25 @@ export function LeafletMap({
       layer.addLayer(marker);
     }
 
-    if (list.length === 1) {
+    let bounds = list.length > 0 ? L.latLngBounds(list.map((mk) => [mk.position.lat, mk.position.lng])) : null;
+    if (ring) {
+      const c = L.circle([ring.center.lat, ring.center.lng], {
+        radius: ring.radiusKm * 1000,
+        color: "#e5484d",
+        weight: 1.5,
+        dashArray: "4 6",
+        fillOpacity: 0.06,
+        interactive: false,
+      });
+      layer.addLayer(c);
+      // Fit the search area unless donors are already spread wider than it.
+      bounds = bounds ? bounds.extend(c.getBounds()) : c.getBounds();
+    }
+
+    if (bounds && (list.length > 1 || ring)) {
+      m.fitBounds(bounds, { padding: [36, 36] });
+    } else if (list.length === 1) {
       m.setView([list[0]!.position.lat, list[0]!.position.lng], Math.max(m.getZoom(), 14));
-    } else if (list.length > 1) {
-      m.fitBounds(L.latLngBounds(list.map((mk) => [mk.position.lat, mk.position.lng])), { padding: [36, 36] });
     }
   }, [ready, markersKey]);
 
@@ -107,7 +131,7 @@ export function LeafletMap({
       ref={el}
       role="region"
       aria-label={label}
-      className={`isolate overflow-hidden rounded-2xl bg-cream-deep ${className}`}
+      className={`isolate overflow-hidden rounded-2xl ${theme === "dark" ? "leaflet-dark bg-console-raised" : "bg-cream-deep"} ${className}`}
     />
   );
 }

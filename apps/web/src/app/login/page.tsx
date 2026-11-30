@@ -6,8 +6,9 @@ import { useState, type FormEvent } from "react";
 import { Wordmark } from "@/components/Logo";
 import { Card, ErrorNote, btn, errorMessage, input } from "@/components/ui";
 import { api } from "@/lib/api";
+import { HOME_FOR_ROLE } from "@/lib/format";
 
-// Donor-only routing for now; role-based redirects for staff/family/admin come with their consoles.
+/** One login for every role; each lands on its own home (donor app, console, family, admin). */
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -20,11 +21,9 @@ export default function LoginPage() {
     setError(null);
     try {
       const user = await api.auth.login(String(form.get("email")), String(form.get("password")));
-      if (user.role === "DONOR") return router.replace("/donor");
-      setError("Signed in. The console for this account type isn't available in the web app yet.");
+      router.replace(HOME_FOR_ROLE[user.role]);
     } catch (err) {
       setError(errorMessage(err));
-    } finally {
       setPending(false);
     }
   }

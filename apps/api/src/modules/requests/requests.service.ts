@@ -7,7 +7,8 @@ import type { RequestStatus, ResponseStatus } from '../../generated/prisma/enums
 import { AppError } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
 import type { AuthUser } from '../../types/express.js';
-import { cancelResponses, emitSystemCancelled, getProgress, type CancelledResponse } from './progress.js';
+import { getActivity } from './activity.js';
+import { cancelResponses, emitSystemCancelled, getProgress, getProgressMany, type CancelledResponse } from './progress.js';
 import { requestEvents } from './requestEvents.js';
 import type { CreateRequestInput } from './requests.schemas.js';
 
@@ -94,8 +95,8 @@ export type RequestView = ReturnType<typeof toView>;
  * Donors the hospital may identify. Privacy by design: only donors who accepted (and what came
  * after). Donors who were merely notified or declined are counts, never names or phones.
  */
-async function committedDonors(requestId: string) {
-  const rows = await prisma.donorResponse.findMany({
+async function committedDonors(requestId: string, hospitalId: string) {
+  const [rows, geo] = await Promise.all([prisma.donorResponse.findMany({
     where: { requestId, status: { in: [...CONTACT_VISIBLE_STATUSES] } },
     orderBy: { respondedAt: 'asc' },
     select: {
@@ -104,7 +105,7 @@ async function committedDonors(requestId: string) {
       respondedAt: true,
       donor: { select: { userId: true, bloodGroup: true, user: { select: { name: true, phone: true } } } },
     },
-  });
+  }), committedDonorGeo(requestId, hospitalId)]);
   return rows.map((r) => ({
     responseId: r.id,
     donorId: r.donor.userId,
@@ -113,7 +114,47 @@ async function committedDonors(requestId: string) {
     bloodGroup: fromDbBloodGroup(r.donor.bloodGroup),
     status: r.status,
     respondedAt: r.respondedAt,
+    ...(geo.get(r.donor.userId) ?? { location: null, distanceKm: null }),
   }));
+}
+
+/** Rounded to 3 decimals (~100 m): enough for a map pin, not a doorstep. */
+const roundCoord = (x: number) => Math.round(x * 1000) / 1000;
+
+/**
+ * Approximate location + distance to the hospital for donors who accepted, so the console map
+ * can show who is coming from where. Never for donors who were only alerted or declined.
+ */
+async function committedDonorGeo(requestId: string, hospitalId: string) {
+  const rows = await prisma.$queryRaw<{ donorId: string; lat: number; lng: number; distanceKm: number | null }[]>`
+    SELECT d."userId"::text AS "donorId",
+           ST_Y(d."location"::geometry) AS "lat", ST_X(d."location"::geometry) AS "lng",
+           ST_Distance(d."location", h."location") / 1000 AS "distanceKm"
+    FROM "DonorResponse" r
+    JOIN "DonorProfile" d ON d."userId" = r."donorId"
+    JOIN "Hospital" h ON h."id" = ${hospitalId}::uuid
+    WHERE r."requestId" = ${requestId}::uuid
+      AND r."status"::text IN (${Prisma.join([...CONTACT_VISIBLE_STATUSES])})
+      AND d."location" IS NOT NULL
+  `;
+  return new Map(
+    rows.map((g) => [
+      g.donorId,
+      {
+        location: { lat: roundCoord(g.lat), lng: roundCoord(g.lng) },
+        distanceKm: g.distanceKm == null ? null : Math.round(g.distanceKm * 10) / 10,
+      },
+    ]),
+  );
+}
+
+/** Hospital pin for staff/admin/family maps (hospital locations are public anyway). */
+async function hospitalLocation(hospitalId: string): Promise<{ lat: number; lng: number } | null> {
+  const [row] = await prisma.$queryRaw<{ lat: number; lng: number }[]>`
+    SELECT ST_Y("location"::geometry) AS "lat", ST_X("location"::geometry) AS "lng"
+    FROM "Hospital" WHERE "id" = ${hospitalId}::uuid AND "location" IS NOT NULL
+  `;
+  return row ?? null;
 }
 
 /**
@@ -278,9 +319,20 @@ export async function getRequest(user: AuthUser, id: string) {
   }
 
   if (!canView(user, row)) throw notFound();
-  const progress = await getProgress(prisma, id, row.unitsNeeded);
-  if (user.role === 'FAMILY') return { ...toView(row, user), progress };
-  return { ...toView(row, user), progress, donors: await committedDonors(id) };
+  const [progress, location] = await Promise.all([
+    getProgress(prisma, id, row.unitsNeeded),
+    hospitalLocation(row.hospitalId),
+  ]);
+  const view = { ...toView(row, user), hospital: { ...row.hospital, location }, progress };
+  if (user.role === 'FAMILY') return view;
+  const [donors, activity] = await Promise.all([committedDonors(id, row.hospitalId), getActivity(row)]);
+  return { ...view, donors, activity };
+}
+
+/** List rows + live counters, so dashboards render without one request per card. */
+async function withProgress(user: AuthUser, rows: RequestRow[]) {
+  const progress = await getProgressMany(prisma, rows);
+  return rows.map((r) => ({ ...toView(r, user), progress: progress.get(r.id)! }));
 }
 
 /**
@@ -306,7 +358,7 @@ export async function listDonorAlerts(user: AuthUser): Promise<DonorRequestView[
   return Promise.all(responses.map(({ request, ...response }) => donorView(request, response, user.id)));
 }
 
-export async function listHospitalRequests(user: AuthUser, status?: RequestStatus): Promise<RequestView[]> {
+export async function listHospitalRequests(user: AuthUser, status?: RequestStatus) {
   if (!user.hospitalId) throw AppError.forbidden('Staff account is not linked to a hospital');
   const rows = await prisma.bloodRequest.findMany({
     where: { hospitalId: user.hospitalId, ...(status && { status }) },
@@ -314,15 +366,15 @@ export async function listHospitalRequests(user: AuthUser, status?: RequestStatu
     take: 100,
     select: requestSelect,
   });
-  return rows.map((r) => toView(r, user));
+  return withProgress(user, rows);
 }
 
-export async function listFamilyRequests(user: AuthUser): Promise<RequestView[]> {
+export async function listFamilyRequests(user: AuthUser) {
   const rows = await prisma.bloodRequest.findMany({
     where: { createdById: user.id },
     orderBy: { createdAt: 'desc' },
     take: 100,
     select: requestSelect,
   });
-  return rows.map((r) => toView(r, user));
+  return withProgress(user, rows);
 }
