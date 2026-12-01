@@ -110,6 +110,8 @@ export const api = {
       call<{ profile: DonorProfile }>("/donors/me/availability", { method: "PUT", body: { isAvailable } }).then(
         (r) => r.profile,
       ),
+    /** null clears it (logout on this device). 404 until onboarding is done. */
+    setFcmToken: (token: string | null) => call<void>("/donors/me/fcm-token", { method: "PUT", body: { token } }),
     alerts: () => call<{ alerts: DonorRequest[] }>("/donors/me/alerts").then((r) => r.alerts),
     donations: () => call<{ donations: Donation[] }>("/donors/me/donations").then((r) => r.donations),
   },

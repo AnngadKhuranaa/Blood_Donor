@@ -147,3 +147,5 @@ Write ARCHITECTURE.md: system diagram (mermaid), request lifecycle, the matching
 ```
 Explain what you just built as if I must defend it in an interview: walk through the key files in order, the 2-3 most important design decisions and their alternatives, and ask me 3 questions to check my understanding. Do not change any code.
 ```
+
+"committed till 11" "fireshell" "start from 13"

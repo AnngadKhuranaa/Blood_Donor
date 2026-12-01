@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Wordmark } from "@/components/Logo";
 import { btn } from "@/components/ui";
 import { api } from "@/lib/api";
+import { forgetPushToken } from "@/lib/push";
 import { useRealtimeStatus } from "@/lib/realtime";
 
 export function DonorHeader() {
@@ -12,6 +13,7 @@ export function DonorHeader() {
   const live = useRealtimeStatus();
 
   async function signOut() {
+    await forgetPushToken(); // before logout: it needs the session
     await api.auth.logout().catch(() => undefined); // cookies are cleared server-side; leave either way
     router.replace("/login");
   }

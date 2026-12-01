@@ -49,7 +49,12 @@ export function createPushSender(): SendPush | null {
         token: message.token,
         notification: { title: message.title, body: message.body },
         data: message.data,
-        webpush: { fcmOptions: { link: message.link }, headers: { Urgency: 'high' } },
+        webpush: {
+          // FCM rejects non-HTTPS links (e.g. http://localhost in dev). The web service worker
+          // builds the click URL from data.requestId anyway, so the link is only a fallback.
+          ...(message.link.startsWith('https://') && { fcmOptions: { link: message.link } }),
+          headers: { Urgency: 'high' },
+        },
       });
     } catch (err) {
       const code = (err as { code?: unknown }).code;

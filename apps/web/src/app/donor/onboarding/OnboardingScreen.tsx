@@ -6,8 +6,10 @@ import { Wordmark } from "@/components/Logo";
 import { LeafletMap } from "@/components/LeafletMap";
 import { Card, ErrorNote, FullScreenLoader, btn, errorMessage, input } from "@/components/ui";
 import { api, isApiError } from "@/lib/api";
+import { syncPushToken } from "@/lib/push";
 import { BLOOD_GROUPS, type BloodGroup, type DonorProfile, type LatLng, type Sex } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
+import { PushCard } from "./PushCard";
 
 /** Between Ambala and Chandigarh: a sensible first view before we know where the donor is. */
 const DEFAULT_CENTER: LatLng = { lat: 30.55, lng: 76.8 };
@@ -99,6 +101,7 @@ function OnboardingForm({ existing }: { existing: DonorProfile | null }) {
         city: String(f.get("city")),
         location,
       });
+      await syncPushToken(); // attaches this device's token if notifications were allowed; never throws
       router.replace("/donor");
     } catch (err) {
       setError(errorMessage(err));
@@ -226,13 +229,8 @@ function OnboardingForm({ existing }: { existing: DonorProfile | null }) {
           </label>
         </Card>
 
-        {/* Prompt 12 adds the browser push permission request here. */}
-        <Card className="bg-cream-deep shadow-none">
-          <h2 className="font-semibold">Alerts</h2>
-          <p className="text-sm text-ink-muted">
-            While Pulse is open, urgent requests appear instantly. We also email you.
-          </p>
-        </Card>
+        {/* Editing: the profile exists, so save the token now. First time: saved after the profile below. */}
+        <PushCard onGranted={() => existing && void syncPushToken()} />
 
         {error && <ErrorNote>{error}</ErrorNote>}
         <button type="submit" className={btn.primary} disabled={pending}>
