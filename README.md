@@ -31,6 +31,36 @@ npm run dev:web                               # http://localhost:3001
 
 Host ports 3001 (web), 5434 and 6380 are used (instead of 3000/5432/6379) to avoid clashing with other local databases.
 
+## Testing locally
+
+Two dev-only helpers for running the alert flow end to end with the same demo donor, over and over. Both are disabled when `NODE_ENV=production`.
+
+**Shorter alert cooldown.** A donor is alerted at most once every 6 hours (`ELIGIBILITY.ALERT_COOLDOWN_MINUTES` in `apps/api/src/config/rules.ts`). To test repeatedly, override it in `apps/api/.env`, then restart the API and the worker (both read it at startup and log a warning while it's active):
+
+```bash
+ALERT_COOLDOWN_MINUTES=1    # 0 = no cooldown; empty/unset = 360
+```
+
+It's ignored when `NODE_ENV=production`, and the test suite always uses the real value.
+
+**Reset a donor.** This puts a donor back to "never alerted, never donated, available":
+
+```bash
+npm run dev:reset-donor -- donor001@pulse.demo
+```
+
+It:
+- clears `lastAlertedAt` and `lastDonationAt`
+- deletes their `Donation` rows
+- sets `isAvailable = true`
+- cancels their open (NOTIFIED / ACCEPTED) responses
+
+The cancellations lock each request row like every other response change, so acceptance counts stay correct. If Redis is up, open hospital and donor screens update live.
+
+ARRIVED responses can't be cancelled. Finish them as DONATED or NO_SHOW in the hospital console. A cancelled acceptance does not restart radius expansion on that request; raise a new request to test again.
+
+Typical loop: reset `donor001`, raise an O+ request from `staff.ambala@pulse.demo`, accept it as the donor, and mark them DONATED. Then repeat.
+
 ## Web push (Firebase)
 
 Push is optional. Without Firebase config, donors still get email and the live in-app alert, and the onboarding "Alerts" card says so. To turn it on:
@@ -69,6 +99,12 @@ How it fits together:
 | `npm run db:migrate -w @pulse/api` | Create/apply migrations (dev) |
 | `npm run db:generate -w @pulse/api` | Regenerate Prisma client (also runs on `npm install`) |
 | `npm run db:studio -w @pulse/api` | Prisma Studio |
+| `npm run dev:reset-donor -- <email>` | Dev only: reset a donor's alert/donation history (see Testing locally) |
+| `docker build -f apps/api/Dockerfile -t pulse-api .` | Production image (API by default; worker: `node dist/worker.js`). Build from repo root |
+
+## Deploy
+
+See [DEPLOY.md](DEPLOY.md): Vercel (web), Azure Container Apps (API + worker), Neon, Upstash, Sentry, and the GitHub Actions pipeline in `.github/workflows/ci.yml`.
 
 ## API layout
 

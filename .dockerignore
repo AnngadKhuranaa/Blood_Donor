@@ -1,0 +1,21 @@
+# Build context is the repo root (see apps/api/Dockerfile). Send only what the API image needs.
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/*.tsbuildinfo
+.git
+.github
+
+# Secrets never go into the image; runtime env comes from Azure.
+**/.env
+**/.env.*
+**/*service-account*.json
+**/*firebase-adminsdk*.json
+
+# The web app is deployed by Vercel; only its package.json is needed (shared lockfile).
+apps/web/*
+!apps/web/package.json
+
+# Generated at build time
+apps/api/src/generated

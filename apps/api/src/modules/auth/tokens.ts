@@ -64,10 +64,17 @@ export function verifyRefreshToken(token: string): { userId: string; tokenVersio
 }
 
 function baseCookie(): CookieOptions {
+  if (env.COOKIE_SAMESITE === 'none') {
+    // Web and API on unrelated domains: the cookie is third-party. Browsers drop SameSite=None
+    // cookies that aren't Secure. Partitioned (CHIPS) keys the cookie to the web app's site, so
+    // Chrome still sends it with third-party cookies blocked. CSRF protection, which 'lax' gave
+    // for free, comes from the Origin check in middleware/originCheck.ts.
+    return { httpOnly: true, secure: true, sameSite: 'none', partitioned: true };
+  }
   return {
     httpOnly: true,
     secure: env.NODE_ENV === 'production',
-    // 'lax' blocks cookies on cross-site POSTs (CSRF). Cross-domain prod deploy revisits this (Prompt 13).
+    // 'lax' blocks cookies on cross-site POSTs (CSRF). Works when web and API are same-site.
     sameSite: 'lax',
   };
 }

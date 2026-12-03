@@ -7,7 +7,18 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
-  CORS_ORIGIN: z.string().default('http://localhost:3001'),
+  /** Allowed browser origins (the web app), comma-separated. Used by CORS, Socket.io and the CSRF origin check. */
+  CORS_ORIGIN: z
+    .string()
+    .default('http://localhost:3001')
+    .transform((v) => v.split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean))
+    .pipe(z.array(z.url()).min(1)),
+  /**
+   * 'lax' when web and API share a registrable domain (app.example.com + api.example.com) or in dev.
+   * 'none' when they are on unrelated domains (*.vercel.app + *.azurecontainerapps.io): the cookie is
+   * then third-party, so it must be Secure, and is also Partitioned (CHIPS) so Chrome keeps sending it.
+   */
+  COOKIE_SAMESITE: z.enum(['lax', 'none']).default('lax'),
   DATABASE_URL: z.string().url(),
   /** BullMQ. The API enqueues; the worker (npm run worker) processes. */
   REDIS_URL: z.string().url().default('redis://localhost:6380'),
@@ -35,6 +46,21 @@ const envSchema = z.object({
   /** Seconds. */
   REFRESH_TOKEN_TTL: z.coerce.number().int().positive().default(7 * 24 * 60 * 60),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
+
+  /**
+   * Local testing only: overrides ELIGIBILITY.ALERT_COOLDOWN_MINUTES so one donor can be alerted
+   * again quickly. Ignored when NODE_ENV=production (see config/devOverrides.ts). Empty = unset.
+   */
+  ALERT_COOLDOWN_MINUTES: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().min(0).optional(),
+  ),
+
+  // Sentry. Unset DSN = Sentry disabled (dev, tests).
+  SENTRY_DSN: z.string().optional(),
+  SENTRY_ENVIRONMENT: z.string().optional(),
+  /** Set to the git SHA by the Docker build (see apps/api/Dockerfile). */
+  SENTRY_RELEASE: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

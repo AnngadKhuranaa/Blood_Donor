@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { defineConfig, env } from 'prisma/config';
+import { defineConfig } from 'prisma/config';
 
 export default defineConfig({
   schema: 'prisma/schema.prisma',
@@ -9,6 +9,9 @@ export default defineConfig({
     seed: 'tsx src/scripts/seed.ts --reset',
   },
   datasource: {
-    url: env('DATABASE_URL'),
+    // Plain process.env, not env(): env() throws when unset, which breaks `prisma generate` (runs on
+    // npm install) in places with no database, like the Vercel build and the Docker build stage.
+    // migrate/studio still fail loudly without it.
+    url: process.env.DATABASE_URL,
   },
 });

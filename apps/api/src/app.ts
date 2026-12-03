@@ -5,6 +5,7 @@ import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { originCheck } from './middleware/originCheck.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createDonorRouter } from './modules/donors/donors.routes.js';
 import { createAdminRouter } from './modules/hospitals/admin.routes.js';
@@ -18,10 +19,14 @@ export function createApp() {
   const app = express();
 
   app.disable('x-powered-by');
+  // In production we sit behind exactly one proxy (Azure Container Apps ingress). Trusting it makes
+  // req.ip the real client IP, so rate limits are per user, not one shared bucket for everyone.
+  if (env.NODE_ENV === 'production') app.set('trust proxy', 1);
   app.use(pinoHttp({ logger }));
   // credentials: true lets the browser send the auth cookies cross-origin (web :3001 -> api :4000).
-  // Only works with an explicit origin, never '*'.
+  // Only works with explicit origins, never '*'.
   app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
+  app.use(originCheck(env.CORS_ORIGIN));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
 

@@ -2,6 +2,7 @@ import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { AppError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
+import { reportError } from '../lib/sentry.js';
 
 export const notFoundHandler: RequestHandler = (req, _res, next) => {
   next(AppError.notFound(`Route ${req.method} ${req.originalUrl} not found`));
@@ -30,5 +31,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   }
 
   (req.log ?? logger).error({ err }, 'Unhandled error');
+  // Only unexpected errors go to Sentry; 4xx above are normal client behaviour.
+  reportError(err, { method: req.method, route: req.route?.path ?? req.path });
   res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
 };

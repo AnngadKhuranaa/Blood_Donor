@@ -3,10 +3,13 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
+import { flushSentry, initSentry } from './lib/sentry.js';
 import { registerMatchingListener } from './modules/matching/matching.listener.js';
 import { createQueueJobs, createQueues, createRedisConnection } from './queue/queues.js';
 import { receiveEventsFromRedis } from './realtime/eventBridge.js';
 import { createRealtime } from './realtime/socket.js';
+
+initSentry('api');
 
 // The API only enqueues; the worker process (npm run worker) does the work.
 const redis = createRedisConnection();
@@ -38,6 +41,7 @@ function shutdown(signal: string) {
     await subscriber.quit();
     await redis.quit();
     await prisma.$disconnect();
+    await flushSentry();
     process.exit(0);
   })();
 }

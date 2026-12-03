@@ -18,6 +18,8 @@ export default defineConfig({
       JWT_ACCESS_SECRET: 'test-access-secret-test-access-secret-0000',
       JWT_REFRESH_SECRET: 'test-refresh-secret-test-refresh-secret-000',
       BCRYPT_ROUNDS: '4',
+      // Tests assume the real 6 h cooldown even if apps/api/.env shortens it for local testing.
+      ALERT_COOLDOWN_MINUTES: '',
     },
   },
 });

@@ -1,3 +1,4 @@
+import { alertCooldownMinutes } from '../../config/devOverrides.js';
 import { ELIGIBILITY, MATCHING } from '../../config/rules.js';
 import { compatibleDonorGroups, fromDbBloodGroup, toDbBloodGroup } from '../../domain/compatibility.js';
 import { lastDonationCutoff, latestDobForAge } from '../../domain/eligibility.js';
@@ -14,7 +15,7 @@ import { prisma } from '../../lib/prisma.js';
 /** A donor in one of these on an OPEN request is already committed elsewhere. */
 const BUSY_STATUSES = ['ACCEPTED', 'ARRIVED'] as const;
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
 
 export interface Candidate {
   donorId: string;
@@ -56,7 +57,7 @@ export async function findCandidates(tx: Prisma.TransactionClient, q: CandidateQ
   const minDobExclusive = latestDobForAge(ELIGIBILITY.MAX_AGE_YEARS + 1, q.now);
   const maleCutoff = lastDonationCutoff('MALE', q.now);
   const femaleCutoff = lastDonationCutoff('FEMALE', q.now);
-  const alertCutoff = new Date(q.now.getTime() - ELIGIBILITY.ALERT_COOLDOWN_HOURS * HOUR_MS);
+  const alertCutoff = new Date(q.now.getTime() - alertCooldownMinutes * MINUTE_MS);
 
   const rows = await tx.$queryRaw<{ donorId: string; distanceM: number }[]>`
     SELECT d."userId"::text AS "donorId",

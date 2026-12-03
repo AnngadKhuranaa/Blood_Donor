@@ -28,8 +28,11 @@ export const ELIGIBILITY = {
     MALE: 90,
     FEMALE: 120,
   },
-  /** Do not alert the same donor more than once in this window. */
-  ALERT_COOLDOWN_HOURS: 6,
+  /**
+   * Do not alert the same donor more than once in this window. Local testing can shorten it with
+   * ALERT_COOLDOWN_MINUTES (ignored in production); read it via alertCooldownMinutes in config/devOverrides.ts.
+   */
+  ALERT_COOLDOWN_MINUTES: 360,
 } as const;
 
 export type Urgency = 'CRITICAL' | 'HIGH' | 'NORMAL';

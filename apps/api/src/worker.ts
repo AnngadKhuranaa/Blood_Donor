@@ -2,6 +2,7 @@ import { Worker, type Job } from 'bullmq';
 import { QUEUES } from './config/rules.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
+import { flushSentry, initSentry, reportError } from './lib/sentry.js';
 import { runMatchingStep } from './modules/matching/expansion.service.js';
 import { createEmailSender } from './modules/notifications/email.js';
 import { processNotifyJob } from './modules/notifications/notify.service.js';
@@ -15,6 +16,8 @@ import { forwardEventsToRedis } from './realtime/eventBridge.js';
  * Worker entrypoint (npm run worker). Separate process from the API so slow email/push or a
  * burst of matching never blocks HTTP requests, and each can be scaled on its own.
  */
+
+initSentry('worker');
 
 const connection = createRedisConnection();
 const queues = createQueues(connection);
@@ -39,12 +42,15 @@ for (const worker of workers) {
   worker.on('completed', (job: Job, result: unknown) =>
     logger.info({ queue: worker.name, jobId: job.id, result }, 'Job completed'),
   );
-  worker.on('failed', (job: Job | undefined, err: Error) =>
+  worker.on('failed', (job: Job | undefined, err: Error) => {
     logger.error(
       { queue: worker.name, jobId: job?.id, attempt: job?.attemptsMade, err },
       'Job failed',
-    ),
-  );
+    );
+    // Retries are expected (SMTP hiccup, FCM 5xx); only report once a job has given up.
+    const finalAttempt = !job || job.attemptsMade >= (job.opts.attempts ?? 1);
+    if (finalAttempt) reportError(err, { queue: worker.name, jobId: job?.id, attempts: job?.attemptsMade });
+  });
 }
 
 // Repeatable job. upsert = safe to run on every worker start (no duplicate schedulers).
@@ -70,6 +76,7 @@ async function shutdown(signal: string) {
   await queues.close();
   await connection.quit();
   await prisma.$disconnect();
+  await flushSentry();
   process.exit(0);
 }
 
