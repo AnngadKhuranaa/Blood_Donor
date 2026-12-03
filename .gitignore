@@ -31,3 +31,8 @@ coverage/
 
 # generated Prisma client
 apps/api/src/generated/
+
+# AI assistant files (kept locally, not published)
+CLAUDE.md
+PROMPTS.md
+AGENTS.md
