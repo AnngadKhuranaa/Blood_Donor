@@ -73,6 +73,37 @@ export const REQUESTS = {
   MAX_NEEDED_BY_DAYS: 7,
 } as const;
 
+/** Hospital console dashboard (GET /hospital/overview, /hospital/donor-density). */
+export const DASHBOARD = {
+  /** "Eligible donors nearby" and the per-group availability bars count within this radius. */
+  NEARBY_RADIUS_KM: 10,
+  /** Rolling window for the median-time-to-first-accept and fulfilment-rate KPIs. */
+  KPI_WINDOW_DAYS: 7,
+  /** Density heatmap covers the whole radius ladder. */
+  DENSITY_RADIUS_KM: 35,
+  /**
+   * Heatmap grid cell size in degrees (~3.3 km N-S, ~2.9 km E-W around 30°N). The grid is fixed
+   * worldwide (snapped to multiples of this from 0,0), so cells never depend on the viewer.
+   * Coarse on purpose: finer cells leave most donors in cells below the minimum (suppressed).
+   */
+  DENSITY_CELL_DEG: 0.03,
+  /** Cells with fewer donors are not returned at all, so a cell can never point at one home. */
+  DENSITY_MIN_DONORS_PER_CELL: 3,
+} as const;
+
+/** Donor home screen (GET /donors/me/nearby, /donors/me/stats). */
+export const DONOR_HOME = {
+  /** "Nearby need" looks as far as any request's search can reach: the top of the radius ladder. */
+  NEARBY_NEED_RADIUS_KM: Math.max(...MATCHING.RADIUS_LADDER_KM),
+  /**
+   * "Your donations could help up to N people": a whole-blood unit is commonly split into red
+   * cells, plasma and platelets. Shown to donors as an estimate, never as a fact.
+   */
+  PEOPLE_HELPED_PER_DONATION: 3,
+  MILESTONES: [1, 5, 10] as const,
+  RECENT_ACTIVITY_LIMIT: 8,
+} as const;
+
 export const RATE_LIMITS = {
   /** Per IP. */
   LOGIN: { WINDOW_MS: 15 * 60 * 1000, MAX: 10 },

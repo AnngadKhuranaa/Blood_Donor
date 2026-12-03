@@ -33,3 +33,8 @@ export function compatibleDonorGroups(recipient: BloodGroup): readonly BloodGrou
 export function canDonate(donor: BloodGroup, recipient: BloodGroup): boolean {
   return COMPATIBLE_DONORS[recipient].includes(donor);
 }
+
+/** Recipient groups a donor of `donor` can give red cells to (the inverse of compatibleDonorGroups). */
+export function recipientGroupsFor(donor: BloodGroup): BloodGroup[] {
+  return BLOOD_GROUPS.filter((recipient) => canDonate(donor, recipient));
+}

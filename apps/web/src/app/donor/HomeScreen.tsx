@@ -2,214 +2,140 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { PulseDot } from "@/components/PulseDot";
-import { Toggle } from "@/components/Toggle";
-import { UrgencyBadge } from "@/components/UrgencyBadge";
-import { Card, ErrorNote, FullScreenLoader, btn, errorMessage } from "@/components/ui";
-import { api, isApiError } from "@/lib/api";
-import { REASON_COPY, formatDate, formatDay, formatDistance } from "@/lib/format";
-import { useRealtimeEvents } from "@/lib/realtime";
-import type { DonorProfile, DonorRequest } from "@/lib/types";
-import { useLoad } from "@/lib/useLoad";
+import { useEffect, type ReactNode } from "react";
 import { useUser } from "@/components/RoleGate";
+import { ActiveAlert } from "@/components/donor/home/ActiveAlert";
+import { EligibilityRing } from "@/components/donor/home/EligibilityRing";
+import { Greeting } from "@/components/donor/home/Greeting";
+import { CardSkeleton, GreetingSkeleton, RingSkeleton } from "@/components/donor/home/HomeSkeleton";
+import { Impact } from "@/components/donor/home/Impact";
+import { NearbyNeed } from "@/components/donor/home/NearbyNeed";
+import { ProfilePrompt } from "@/components/donor/home/ProfilePrompt";
+import { RecentActivity } from "@/components/donor/home/RecentActivity";
+import { ErrorNote, errorMessage } from "@/components/ui";
+import { api, isApiError } from "@/lib/api";
+import { RADIUS_LADDER_KM } from "@/lib/format";
+import { useRealtimeEvents } from "@/lib/realtime";
+import { useLoad } from "@/lib/useLoad";
+import { useNow } from "@/lib/useNow";
 import { DonorHeader } from "./DonorHeader";
 
+/**
+ * Donor home, mobile-first (390px), a centred 480px column on larger screens. Top to bottom:
+ * greeting + availability, live alert (if any), eligibility ring, nearby need, impact, recent
+ * activity, and a profile prompt when something that stops Pulse reaching the donor is missing.
+ * Each section loads on its own and shows a placeholder in its own shape meanwhile.
+ */
 export function HomeScreen() {
   const user = useUser();
   const router = useRouter();
   const profile = useLoad(api.donor.profile);
   const alerts = useLoad(api.donor.alerts);
+  const nearby = useLoad(api.donor.nearby);
+  const stats = useLoad(api.donor.stats);
+  const now = useNow(60_000);
   const needsOnboarding = isApiError(profile.error, "NOT_FOUND");
 
   useEffect(() => {
     if (needsOnboarding) router.replace("/donor/onboarding");
   }, [needsOnboarding, router]);
 
-  // New alert, accepted elsewhere, covered, donated: refresh both cards.
-  useRealtimeEvents(() => {
-    alerts.reload();
+  const reloadAll = () => {
     profile.reload();
-  });
+    alerts.reload();
+    nearby.reload();
+    stats.reload();
+  };
 
-  if (!profile.data) {
-    if (profile.error && !needsOnboarding) {
-      return (
-        <Shell>
-          <ErrorNote>{errorMessage(profile.error)}</ErrorNote>
-        </Shell>
-      );
-    }
-    return <FullScreenLoader />;
+  // New alert, accepted elsewhere, covered, donated: everything on this screen can change.
+  useRealtimeEvents(reloadAll);
+
+  // Other hospitals' requests aren't pushed to this donor; refresh "nearby" when the app comes back.
+  const reloadNearby = nearby.reload;
+  const reloadAlerts = alerts.reload;
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        reloadNearby();
+        reloadAlerts();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [reloadNearby, reloadAlerts]);
+
+  if (profile.error && !needsOnboarding) {
+    return (
+      <Shell>
+        <ErrorNote>{errorMessage(profile.error)}</ErrorNote>
+      </Shell>
+    );
   }
 
-  const firstName = user.name.split(" ")[0];
+  const p = profile.data;
+  const firstName = user.name.split(" ")[0] ?? user.name;
+  const pendingAlert = alerts.data?.some((a) => a.myResponse.status === "NOTIFIED") ?? false;
+  const radiusKm = nearby.data?.radiusKm ?? RADIUS_LADDER_KM[RADIUS_LADDER_KM.length - 1];
+
   return (
     <Shell>
-      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Hi {firstName}</h1>
+      {p ? (
+        <Greeting firstName={firstName} profile={p} radiusKm={radiusKm} now={now} onProfile={profile.setData} />
+      ) : (
+        <GreetingSkeleton />
+      )}
 
       {alerts.data?.map((a) => <ActiveAlert key={a.id} alert={a} />)}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <EligibilityCard profile={profile.data} />
-        <AvailabilityCard profile={profile.data} onChange={profile.setData} />
-      </div>
+      {p ? <EligibilityRing profile={p} now={now} /> : <RingSkeleton />}
 
-      <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm text-ink-muted">Last donation</p>
-          <p className="font-semibold">
-            {profile.data.lastDonationAt ? formatDate(profile.data.lastDonationAt) : "Not yet with Pulse"}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link href="/donor/onboarding" className={btn.secondary}>
-            Edit profile
+      <Section title="Nearby need">
+        {nearby.error ? (
+          <ErrorNote>{errorMessage(nearby.error)}</ErrorNote>
+        ) : nearby.data && p ? (
+          <NearbyNeed nearby={nearby.data} profile={p} now={now} />
+        ) : (
+          <CardSkeleton lines={4} tall />
+        )}
+      </Section>
+
+      <Section title="Your impact">
+        {stats.error ? <ErrorNote>{errorMessage(stats.error)}</ErrorNote> : stats.data ? <Impact stats={stats.data} /> : <CardSkeleton lines={4} />}
+      </Section>
+
+      <Section
+        title="Recent activity"
+        action={
+          <Link href="/donor/history" className="text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline">
+            All donations
           </Link>
-          <Link href="/donor/history" className={btn.secondary}>
-            History
-          </Link>
-        </div>
-      </Card>
+        }
+      >
+        {stats.data ? <RecentActivity activity={stats.data.activity} /> : stats.error ? null : <CardSkeleton lines={3} />}
+      </Section>
+
+      {p && <ProfilePrompt profile={p} phone={user.phone} primary={!pendingAlert} onChanged={profile.reload} />}
     </Shell>
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({ children }: { children: ReactNode }) {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-4 py-5 sm:px-6 sm:py-8">
+    <main className="mx-auto flex w-full max-w-120 flex-1 flex-col gap-7 px-5 pt-4 pb-12">
       <DonorHeader />
       {children}
     </main>
   );
 }
 
-function ActiveAlert({ alert }: { alert: DonorRequest }) {
-  const href = `/donor/requests/${alert.id}`;
-  if (alert.myResponse.status === "NOTIFIED") {
-    return (
-      <Link
-        href={href}
-        className="group flex animate-rise flex-col gap-3 rounded-3xl bg-blood p-5 text-white shadow-lift transition hover:bg-blood-dark sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div className="flex flex-col gap-1">
-          <span className="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-wide">
-            <PulseDot className="text-white" /> Someone nearby needs you
-          </span>
-          <span className="text-lg font-semibold">
-            {alert.bloodGroup} needed at {alert.hospital.name}
-          </span>
-          <span className="text-sm text-white/85">
-            {alert.hospital.city} · {formatDistance(alert.distanceKm)}
-          </span>
-        </div>
-        <span className="inline-flex items-center gap-3">
-          <UrgencyBadge urgency={alert.urgency} tone="inverse" />
-          <span className="rounded-full bg-white px-4 py-2 font-semibold text-blood group-hover:bg-cream">
-            Respond
-          </span>
-        </span>
-      </Link>
-    );
-  }
+function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <Link
-      href={href}
-      className="flex flex-col gap-1 rounded-3xl bg-white p-5 shadow-soft ring-2 ring-fulfilled/50 transition hover:ring-fulfilled"
-    >
-      <span className="text-sm font-semibold text-fulfilled-ink">
-        {alert.myResponse.status === "ARRIVED" ? "Checked in" : "You're confirmed"}
-      </span>
-      <span className="text-lg font-semibold">{alert.hospital.name}</span>
-      <span className="text-sm text-ink-muted">Open directions and the hospital&apos;s number →</span>
-    </Link>
-  );
-}
-
-function EligibilityCard({ profile }: { profile: DonorProfile }) {
-  const { eligible, eligibleAgainOn, reasons } = profile.eligibility;
-  const otherReasons = reasons.filter((r) => r !== "UNAVAILABLE");
-  const pausedOnly = reasons.length === 1 && reasons[0] === "UNAVAILABLE";
-
-  let title: string;
-  let tone: "ok" | "wait" | "paused";
-  if (eligible) {
-    title = "Eligible now";
-    tone = "ok";
-  } else if (pausedOnly) {
-    title = "Alerts paused";
-    tone = "paused";
-  } else if (eligibleAgainOn) {
-    title = `Eligible again on ${formatDay(eligibleAgainOn)}`;
-    tone = "wait";
-  } else {
-    title = "Not eligible right now";
-    tone = "wait";
-  }
-
-  return (
-    <Card className="flex items-start gap-4">
-      <div
-        className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-blood-soft text-2xl font-bold text-blood"
-        aria-label={`Blood group ${profile.bloodGroup}`}
-      >
-        {profile.bloodGroup}
+    <section className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+        {action}
       </div>
-      <div className="flex flex-col gap-1">
-        <p
-          className={`inline-flex items-center gap-2 text-lg font-semibold ${
-            tone === "ok" ? "text-fulfilled-ink" : tone === "paused" ? "text-ink-muted" : "text-high-ink"
-          }`}
-        >
-          <span aria-hidden>{tone === "ok" ? "●" : tone === "paused" ? "❚❚" : "◐"}</span>
-          {title}
-        </p>
-        {eligible ? (
-          <p className="text-sm text-ink-muted">
-            We&apos;ll alert you when someone nearby needs a donor like you.
-          </p>
-        ) : (
-          <ul className="text-sm text-ink-muted">
-            {(pausedOnly ? reasons : otherReasons).map((r) => (
-              <li key={r}>{REASON_COPY[r]}</li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </Card>
-  );
-}
-
-function AvailabilityCard({ profile, onChange }: { profile: DonorProfile; onChange: (p: DonorProfile) => void }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function toggle(next: boolean) {
-    setPending(true);
-    setError(null);
-    try {
-      onChange(await api.donor.setAvailability(next));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <Card className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-lg font-semibold">{profile.isAvailable ? "Available for alerts" : "Not available"}</p>
-          <p className="text-sm text-ink-muted">
-            {profile.isAvailable
-              ? "Travelling or unwell? Pause alerts anytime."
-              : "You won't get alerts until you switch this back on."}
-          </p>
-        </div>
-        <Toggle checked={profile.isAvailable} onChange={toggle} disabled={pending} label="Available for alerts" />
-      </div>
-      {error && <ErrorNote>{error}</ErrorNote>}
-    </Card>
+      {children}
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import type { ActivityEvent, IneligibilityReason, RequestProgress, RequestStatus, RequestSummary, ResponseStatus, Role, Urgency } from "./types";
+import type { ActivityEvent, BloodGroup, IneligibilityReason, RequestProgress, RequestStatus, RequestSummary, ResponseStatus, Role, Urgency } from "./types";
 
 /** "YYYY-MM-DD" days from the API are UTC calendar days; format them in UTC so they don't shift. */
 export function formatDay(isoDay: string, opts: { year?: boolean } = {}): string {
@@ -63,6 +63,44 @@ export const HOME_FOR_ROLE: Record<Role, string> = {
 
 /** Mirror of MATCHING.RADIUS_LADDER_KM in apps/api/src/config/rules.ts (display only). */
 export const RADIUS_LADDER_KM = [5, 10, 20, 35] as const;
+
+/** Mirror of COMPATIBLE_DONORS in apps/api/src/config/rules.ts (display only): recipient -> donor groups. */
+export const COMPATIBLE_DONORS: Readonly<Record<BloodGroup, readonly BloodGroup[]>> = {
+  "O-": ["O-"],
+  "O+": ["O-", "O+"],
+  "A-": ["A-", "O-"],
+  "A+": ["A+", "A-", "O+", "O-"],
+  "B-": ["B-", "O-"],
+  "B+": ["B+", "B-", "O+", "O-"],
+  "AB-": ["AB-", "A-", "B-", "O-"],
+  "AB+": ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"],
+};
+
+/** Compact elapsed time for dense rows: "45s", "12m", "3h 05m", "2d 4h". */
+export function formatElapsed(fromIso: string, now = Date.now()): string {
+  const s = Math.max(0, Math.floor((now - new Date(fromIso).getTime()) / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${String(m % 60).padStart(2, "0")}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+/** A duration in seconds: "48s", "4m 12s", "1h 20m". */
+export function formatDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const m = Math.floor(seconds / 60);
+  if (m < 60) return `${m}m ${String(seconds % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+/** 24-hour wall clock with seconds, for the activity ticker: "14:32:05". */
+export function formatClock(iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(
+    new Date(iso),
+  );
+}
 
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
   PENDING_VERIFICATION: "Awaiting confirmation",

@@ -2,7 +2,7 @@ import { alertCooldownMinutes } from '../../config/devOverrides.js';
 import { ELIGIBILITY, MATCHING } from '../../config/rules.js';
 import { compatibleDonorGroups, fromDbBloodGroup, toDbBloodGroup } from '../../domain/compatibility.js';
 import { lastDonationCutoff, latestDobForAge } from '../../domain/eligibility.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import type { BloodGroup as DbBloodGroup, RequestStatus, Urgency } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
 
@@ -41,8 +41,34 @@ const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 const isoTs = (d: Date) => d.toISOString();
 
 /**
- * The matching query. Every rule is a bind parameter computed in TypeScript from the same
- * helpers checkEligibility uses, so the matcher and the donor's "Eligible now" card agree.
+ * The donor's own eligibility (availability, weight, age, donation interval) as a SQL condition
+ * on a "DonorProfile" aliased `d`. Every value is a bind parameter computed from the same
+ * helpers checkEligibility uses, so the matcher, the dashboard counts and the donor's
+ * "Eligible now" card all agree. Request-dependent rules (cooldown, busy) stay in findCandidates.
+ */
+export function profileEligibleSql(now: Date): Prisma.Sql {
+  // Age 18–65 inclusive  <=>  latestDobForAge(66) < dob <= latestDobForAge(18)
+  const maxDob = latestDobForAge(ELIGIBILITY.MIN_AGE_YEARS, now);
+  const minDobExclusive = latestDobForAge(ELIGIBILITY.MAX_AGE_YEARS + 1, now);
+  const maleCutoff = lastDonationCutoff('MALE', now);
+  const femaleCutoff = lastDonationCutoff('FEMALE', now);
+  return Prisma.sql`
+    d."isAvailable"
+    AND d."weightKg" >= ${ELIGIBILITY.MIN_WEIGHT_KG}
+    AND d."dateOfBirth" <= ${isoDate(maxDob)}::date
+    AND d."dateOfBirth" >  ${isoDate(minDobExclusive)}::date
+    AND (
+      d."lastDonationAt" IS NULL
+      OR d."lastDonationAt" < CASE d."sex"
+           WHEN 'MALE' THEN ${isoTs(maleCutoff)}::timestamp
+           ELSE ${isoTs(femaleCutoff)}::timestamp
+         END
+    )
+  `;
+}
+
+/**
+ * The matching query: profile eligibility (above) plus the request-dependent rules.
  *
  * Must run inside a transaction: FOR UPDATE OF d SKIP LOCKED locks the picked donor rows until
  * commit. If two different requests match at the same moment, the second skips donors the first
@@ -51,12 +77,6 @@ const isoTs = (d: Date) => d.toISOString();
 export async function findCandidates(tx: Prisma.TransactionClient, q: CandidateQuery): Promise<Candidate[]> {
   const donorGroups = compatibleDonorGroups(fromDbBloodGroup(q.recipientGroup)).map(toDbBloodGroup);
   const radiusM = q.radiusKm * 1000;
-
-  // Age 18–65 inclusive  <=>  latestDobForAge(66) < dob <= latestDobForAge(18)
-  const maxDob = latestDobForAge(ELIGIBILITY.MIN_AGE_YEARS, q.now);
-  const minDobExclusive = latestDobForAge(ELIGIBILITY.MAX_AGE_YEARS + 1, q.now);
-  const maleCutoff = lastDonationCutoff('MALE', q.now);
-  const femaleCutoff = lastDonationCutoff('FEMALE', q.now);
   const alertCutoff = new Date(q.now.getTime() - alertCooldownMinutes * MINUTE_MS);
 
   const rows = await tx.$queryRaw<{ donorId: string; distanceM: number }[]>`
@@ -69,17 +89,7 @@ export async function findCandidates(tx: Prisma.TransactionClient, q: CandidateQ
     JOIN "DonorProfile" d ON ST_DWithin(d."location", h."location", ${radiusM})
     WHERE br."id" = ${q.requestId}::uuid
       AND d."bloodGroup" = ANY(${donorGroups}::"BloodGroup"[])
-      AND d."isAvailable"
-      AND d."weightKg" >= ${ELIGIBILITY.MIN_WEIGHT_KG}
-      AND d."dateOfBirth" <= ${isoDate(maxDob)}::date
-      AND d."dateOfBirth" >  ${isoDate(minDobExclusive)}::date
-      AND (
-        d."lastDonationAt" IS NULL
-        OR d."lastDonationAt" < CASE d."sex"
-             WHEN 'MALE' THEN ${isoTs(maleCutoff)}::timestamp
-             ELSE ${isoTs(femaleCutoff)}::timestamp
-           END
-      )
+      AND ${profileEligibleSql(q.now)}
       AND (d."lastAlertedAt" IS NULL OR d."lastAlertedAt" < ${isoTs(alertCutoff)}::timestamp)
       -- Never notify the same donor twice for one request (radius expansion = new donors only).
       AND NOT EXISTS (

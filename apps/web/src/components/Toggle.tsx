@@ -6,12 +6,16 @@ export function Toggle({
   onChange,
   label,
   disabled = false,
+  size = "md",
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
   disabled?: boolean;
+  /** "lg": the donor home availability switch, a 44px touch target. */
+  size?: "md" | "lg";
 }) {
+  const lg = size === "lg";
   return (
     <button
       type="button"
@@ -20,14 +24,14 @@ export function Toggle({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blood disabled:opacity-60 ${
-        checked ? "bg-fulfilled-ink" : "bg-ink/20"
-      }`}
+      className={`relative inline-flex shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blood disabled:opacity-60 ${
+        lg ? "h-11 w-[76px]" : "h-8 w-14"
+      } ${checked ? "bg-fulfilled-ink" : "bg-ink/20"}`}
     >
       <span
         aria-hidden
-        className={`inline-block size-6 rounded-full bg-white shadow transition-transform ${
-          checked ? "translate-x-7" : "translate-x-1"
+        className={`inline-block rounded-full bg-white shadow transition-transform ${
+          lg ? `size-9 ${checked ? "translate-x-9" : "translate-x-1"}` : `size-6 ${checked ? "translate-x-7" : "translate-x-1"}`
         }`}
       />
     </button>

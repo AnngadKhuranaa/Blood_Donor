@@ -2,9 +2,13 @@ import type {
   BloodRequestView,
   CreateRequestInput,
   Donation,
+  DonorDensity,
+  DonorNearby,
   DonorProfile,
   DonorProfileInput,
   DonorRequest,
+  DonorStats,
+  HospitalOverview,
   HospitalRecord,
   Me,
   PublicHospital,
@@ -114,6 +118,8 @@ export const api = {
     setFcmToken: (token: string | null) => call<void>("/donors/me/fcm-token", { method: "PUT", body: { token } }),
     alerts: () => call<{ alerts: DonorRequest[] }>("/donors/me/alerts").then((r) => r.alerts),
     donations: () => call<{ donations: Donation[] }>("/donors/me/donations").then((r) => r.donations),
+    nearby: () => call<{ nearby: DonorNearby }>("/donors/me/nearby").then((r) => r.nearby),
+    stats: () => call<{ stats: DonorStats }>("/donors/me/stats").then((r) => r.stats),
   },
 
   requests: {
@@ -140,6 +146,8 @@ export const api = {
       call<{ request: BloodRequestView }>(`/requests/${id}/reject`, { method: "POST", body: { reason } }),
     setResponseStatus: (responseId: string, status: "ARRIVED" | "DONATED" | "NO_SHOW") =>
       call<unknown>(`/responses/${responseId}/status`, { method: "POST", body: { status } }),
+    overview: () => call<{ overview: HospitalOverview }>("/hospital/overview").then((r) => r.overview),
+    density: () => call<{ density: DonorDensity }>("/hospital/donor-density").then((r) => r.density),
   },
 
   family: {

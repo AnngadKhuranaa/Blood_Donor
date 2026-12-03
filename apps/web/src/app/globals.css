@@ -43,6 +43,15 @@
   --animate-ecg-sweep: ecg-sweep 2.2s linear infinite;
   --animate-heartbeat: heartbeat 1.2s ease-in-out infinite;
   --animate-rise: rise 0.35s ease-out both;
+  --animate-ring-draw: ring-draw 0.9s cubic-bezier(0.2, 0.6, 0.3, 1) both;
+
+  /* Donor eligibility ring: draws from empty to its inline stroke-dashoffset (set per element via
+     --ring-empty, the circumference). */
+  @keyframes ring-draw {
+    from {
+      stroke-dashoffset: var(--ring-empty);
+    }
+  }
 
   /* Expanding ring behind a live dot */
   @keyframes pulse-ring {
@@ -135,6 +144,85 @@ body {
 }
 .leaflet-dark .leaflet-control-attribution a {
   color: var(--color-console-text);
+}
+
+/*
+ * Console dashboard map (ConsoleMap): OSM tiles made dark and fully grey, flat controls, hairline
+ * borders, no shadows. Markers are divIcons; colour carries status and the legend + tooltips say
+ * it in words.
+ */
+.leaflet-console.leaflet-container {
+  background: var(--color-console-bg);
+  font-family: var(--font-sans);
+}
+.leaflet-console .leaflet-tile-pane {
+  filter: grayscale(1) invert(1) brightness(0.62) contrast(1.15);
+}
+.leaflet-console .leaflet-bar {
+  border: 1px solid var(--color-console-border);
+  border-radius: 4px;
+  box-shadow: none;
+}
+.leaflet-console .leaflet-bar a {
+  background: var(--color-console-bg);
+  color: var(--color-console-muted);
+  border-bottom-color: var(--color-console-border);
+  width: 28px;
+  height: 28px;
+  line-height: 28px;
+}
+.leaflet-console .leaflet-bar a:hover {
+  background: var(--color-console-raised);
+  color: var(--color-console-text);
+}
+.leaflet-console .leaflet-control-attribution {
+  background: rgb(11 15 20 / 0.85);
+  color: var(--color-console-muted);
+  font-size: 10px;
+}
+.leaflet-console .leaflet-control-attribution a {
+  color: var(--color-console-text);
+}
+.leaflet-console .leaflet-tooltip {
+  background: var(--color-console-surface);
+  color: var(--color-console-text);
+  border: 1px solid var(--color-console-border);
+  border-radius: 4px;
+  box-shadow: none;
+  font-size: 12px;
+  padding: 3px 7px;
+}
+.leaflet-console .leaflet-tooltip-top::before {
+  border-top-color: var(--color-console-border);
+}
+.cmap-hospital {
+  background: var(--color-console-text);
+  border: 2px solid var(--color-console-bg);
+  border-radius: 2px;
+  outline: 1px solid var(--color-console-text);
+}
+.cmap-donor {
+  border: 2px solid var(--color-console-bg);
+  border-radius: 9999px;
+  background: var(--color-console-muted);
+  transition: opacity 0.2s;
+}
+.cmap-donor--on-the-way {
+  background: var(--color-high);
+}
+.cmap-donor--arrived {
+  background: var(--color-fulfilled);
+}
+.cmap-donor.is-dim {
+  opacity: 0.3;
+}
+/* Added only while a marker moves (accepted -> arrived), so zooming never animates markers. */
+@media (prefers-reduced-motion: no-preference) {
+  .cmap-donor.is-moving {
+    transition:
+      transform 1.2s cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 0.2s;
+  }
 }
 
 /* Console counters flash when their value changes (keyed remount restarts it). */

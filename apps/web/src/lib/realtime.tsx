@@ -106,6 +106,23 @@ export function useRealtimeStatus(): boolean {
   return useContext(RealtimeContext)?.connected ?? false;
 }
 
+/** Run `handler(connected)` on every connect / disconnect of the shared socket. */
+export function useRealtimeConnectionEvents(handler: (connected: boolean) => void) {
+  const socket = useContext(RealtimeContext)?.socket;
+  const onChange = useEffectEvent(handler);
+  useEffect(() => {
+    if (!socket) return;
+    const up = () => onChange(true);
+    const down = () => onChange(false);
+    socket.on("connect", up);
+    socket.on("disconnect", down);
+    return () => {
+      socket.off("connect", up);
+      socket.off("disconnect", down);
+    };
+  }, [socket]);
+}
+
 /**
  * Join request:{id} rooms (for roles that aren't in a hospital room, e.g. family).
  * Rooms don't survive a reconnect, so this re-joins every time the socket (re)connects.

@@ -7,6 +7,7 @@ import { logger } from './lib/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { originCheck } from './middleware/originCheck.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { createDashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { createDonorRouter } from './modules/donors/donors.routes.js';
 import { createAdminRouter } from './modules/hospitals/admin.routes.js';
 import { createHospitalRouter } from './modules/hospitals/hospitals.routes.js';
@@ -34,6 +35,7 @@ export function createApp() {
   app.use('/api/auth', createAuthRouter());
   app.use('/api/donors', createDonorRouter());
   app.use('/api/hospitals', createHospitalRouter());
+  app.use('/api/hospital', createDashboardRouter());
   app.use('/api/admin', createAdminRouter());
   app.use('/api', createRequestRouter());
   app.use('/api', createResponseRouter());

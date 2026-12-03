@@ -7,6 +7,7 @@ import {
   upsertProfileSchema,
 } from './donors.schemas.js';
 import { listDonorAlerts } from '../requests/requests.service.js';
+import * as donorHome from './donorHome.service.js';
 import * as donors from './donors.service.js';
 
 /** /api/donors — every route acts on the logged-in donor's own profile ("me"). */
@@ -47,6 +48,15 @@ export function createDonorRouter() {
 
   router.get('/me/donations', async (req, res) => {
     res.json({ donations: await donors.listDonations(req.user!.id) });
+  });
+
+  // Home screen: open requests nearby this donor could help with, and their impact + activity.
+  router.get('/me/nearby', async (req, res) => {
+    res.json({ nearby: await donorHome.getNearbyNeed(req.user!.id) });
+  });
+
+  router.get('/me/stats', async (req, res) => {
+    res.json({ stats: await donorHome.getDonorStats(req.user!.id) });
   });
 
   return router;

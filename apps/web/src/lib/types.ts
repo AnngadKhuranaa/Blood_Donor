@@ -92,6 +92,46 @@ export interface DonorRequest {
   notes?: string | null;
 }
 
+/** GET /donors/me/nearby: open requests within reach this donor could help with. */
+export interface DonorNearby {
+  radiusKm: number;
+  hasLocation: boolean;
+  count: number;
+  /** Most urgent first. */
+  top: {
+    id: string;
+    bloodGroup: BloodGroup;
+    urgency: Urgency;
+    unitsNeeded: number;
+    confirmed: number;
+    neededBy: string;
+    distanceKm: number;
+    hospital: { name: string; city: string };
+    /** Has a live alert for it: the alert screen (and Accept) is open to this donor. */
+    alerted: boolean;
+  } | null;
+}
+
+export type DonorActivityKind = "ALERTED" | "ACCEPTED" | "DECLINED" | "ARRIVED" | "DONATED" | "NO_SHOW" | "COVERED";
+
+/** GET /donors/me/stats */
+export interface DonorStats {
+  totalDonations: number;
+  firstDonationAt: string | null;
+  lastDonationAt: string | null;
+  peoplePerDonation: number;
+  peopleHelpedEstimate: number;
+  milestones: { count: number; reachedAt: string | null }[];
+  activity: {
+    key: string;
+    at: string;
+    kind: DonorActivityKind;
+    requestId: string | null;
+    bloodGroup: BloodGroup | null;
+    hospitalName: string;
+  }[];
+}
+
 export interface Donation {
   id: string;
   donatedAt: string;
@@ -219,6 +259,34 @@ export interface PublicHospital {
   lat: number;
   lng: number;
   distanceKm: number | null;
+}
+
+/** GET /hospital/overview: console KPIs and nearby availability (aggregates only). */
+export interface HospitalOverview {
+  hospital: { id: string; location: LatLng | null };
+  windowDays: number;
+  nearbyRadiusKm: number;
+  kpis: {
+    activeRequests: number;
+    eligibleNearby: number;
+    medianFirstAcceptSeconds: number | null;
+    firstAcceptSample: number;
+    /** 0..1, null when no request in the window reached FULFILLED or EXPIRED. */
+    fulfilmentRate: number | null;
+    fulfilled: number;
+    closed: number;
+  };
+  /** Eligible donors within nearbyRadiusKm, per donor group (all 8 groups, fixed order). */
+  availability: { bloodGroup: BloodGroup; eligible: number }[];
+}
+
+/** GET /hospital/donor-density: eligible donors per fixed grid cell; small cells are suppressed. */
+export interface DonorDensity {
+  cellDeg: number;
+  radiusKm: number;
+  minPerCell: number;
+  /** Cell centre (a grid node), never a donor's location. */
+  cells: { lat: number; lng: number; count: number }[];
 }
 
 /** GET /admin/hospitals */
